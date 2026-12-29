@@ -104,8 +104,8 @@ final class MoneyGui {
                         viewer.sendMessage(texts.text("gui.error"));
                     } else if (result instanceof ActionResult.Failure<MoneyChanged> failure
                             && failure.reason() == FailureReason.VALIDATION && stillThere.getAsBoolean()) {
-                        if (failure.metadata().get(ChangeMoneyAction.CONFIRM) instanceof Double balance) {
-                            confirm(viewer, change, money, balance, failure);
+                        if (failure.metadata().containsKey(ChangeMoneyAction.CONFIRM)) {
+                            confirm(viewer, change, money, failure);
                         } else {
                             form(viewer, change.player(), change.kind(), money, Amounts.plain(change.amount()),
                                     change.reason() == null ? "" : change.reason(), failure.messageKey());
@@ -131,7 +131,7 @@ final class MoneyGui {
         };
     }
 
-    private void confirm(Player viewer, MoneyChange change, Money money, double balance, ActionResult.Failure<MoneyChanged> failure) {
+    private void confirm(Player viewer, MoneyChange change, Money money, ActionResult.Failure<MoneyChanged> failure) {
         List<Component> description = new ArrayList<>();
         description.add(texts.text("vault.gui.confirm.player", change.player().name()));
         description.add(texts.text("vault.gui.confirm.before", failure.metadata().get(ChangeMoneyAction.BEFORE)));
@@ -142,7 +142,7 @@ final class MoneyGui {
         ConfirmationDialog.open(viewer, platform.guiFramework(), platform.messages(),
                 texts.text("vault.gui.confirm.title"), description,
                 change.kind() == MoneyKind.GIVE ? DangerLevel.WARNING : DangerLevel.DANGEROUS,
-                context -> run(viewer, change.confirmedAt(balance), money),
+                context -> run(viewer, change.confirmedAt((Double) failure.metadata().get(ChangeMoneyAction.SEEN)), money),
                 context -> page(change.player()).open(viewer));
     }
 }

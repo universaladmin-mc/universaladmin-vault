@@ -16,7 +16,11 @@ First release. Needs UniversalAdmin 2.3 or newer and Vault 1.7 or newer.
 - `/admin money <player> [give|take|set <amount> [reason]] [confirm]`, also for
   the console.
 - Every change is in the audit log with its reason and the balance before and
-  after.
+  after, also as plain numbers for economy plugins that write "$1.2M". If the
+  economy plugin breaks off and nobody can say whether the money has moved, the
+  entry says that.
+- Amounts that can be read in two ways (`1.000`, `10 000`) and those too large to
+  be counted to the cent are refused.
 - Permissions `universaladmin.vault.view` (part of
   `universaladmin.players.view`), `.give`, `.take` and `.set`.
 - Settings under `vault:`: ask first above an amount, require a reason, allow

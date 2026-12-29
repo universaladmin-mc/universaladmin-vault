@@ -38,8 +38,11 @@ final class MoneyCommand extends BaseAdminCommand {
             if (rest.size() < 2) {
                 return Optional.empty();
             }
-            return MoneyKind.of(rest.getFirst())
-                    .map(kind -> new Typed(kind, rest.get(1), String.join(" ", rest.subList(2, rest.size())), confirmed));
+            // "set 10 000" is no 10 with the reason "000". Together it is an amount that Amounts.parse asks about.
+            boolean spaced = rest.size() > 2 && Amounts.grouped(rest.get(1) + " " + rest.get(2));
+            String amount = spaced ? rest.get(1) + " " + rest.get(2) : rest.get(1);
+            String reason = String.join(" ", rest.subList(spaced ? 3 : 2, rest.size()));
+            return MoneyKind.of(rest.getFirst()).map(kind -> new Typed(kind, amount, reason, confirmed));
         }
     }
 

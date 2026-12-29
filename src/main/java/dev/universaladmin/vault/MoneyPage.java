@@ -127,6 +127,8 @@ final class MoneyPage extends AbstractGuiPage {
         lore.add(text("vault.gui.history.time", TIME.format(event.timestamp())));
         if (event.oldValue() != null && event.newValue() != null) {
             lore.add(text("vault.gui.history.balance", event.oldValue(), event.newValue()));
+        } else if (event.oldValue() != null) {
+            lore.add(text("vault.gui.history.unclear", event.oldValue()));
         }
         lore.add(event.reason() == null ? text("vault.gui.history.no-reason") : text("vault.gui.history.reason", event.reason()));
         return GuiItem.of(Material.PAPER, text("vault.gui.history." + kind, event.actor().displayName(), String.valueOf(amount)), lore);

@@ -61,8 +61,13 @@ final class ProviderCalls implements AutoCloseable {
         return answer.orTimeout(timeout.get().toMillis(), TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * Whoever is being asked may finish answering. Interrupting them would be worse than waiting: a plugin that is
+     * reading its database file at that moment ({@code FileChannel}) finds it closed for good afterwards.
+     */
     @Override
     public void close() {
-        threads.shutdownNow();
+        threads.shutdown();
+        threads.getQueue().clear();
     }
 }

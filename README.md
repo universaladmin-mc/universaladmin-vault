@@ -57,7 +57,11 @@ your economy plugin. A large amount needs `confirm` as the last word.
 
 Amounts are plain digits with a point or a comma before the decimals: `1250`,
 `12.50`, `12,50`. `1.000` and `1,000` are refused rather than guessed: half of
-the world reads a thousand there, the other half a one.
+the world reads a thousand there, the other half a one. `10 000` is refused as
+well, and with it a reason that starts with three digits right behind a short
+amount: write `give 5 for 100 kills` instead of `give 5 100 kills`. The largest
+amount is just below 1,000,000,000,000,000 - Vault passes on numbers that cannot
+tell one cent from the next beyond that.
 
 ## Permissions
 
@@ -103,8 +107,12 @@ count at once.
   reasons for refusing are shown, and the balance is read again after every
   change. If it is not what it should be, staff are told, and the audit log has
   the real one.
+- **If the economy plugin breaks off in the middle of a change**, nobody can say
+  whether the money has moved. Staff are told so, and the audit log has an entry
+  with the balance before and `unclear` instead of the one after.
 - **Looking never opens an account.** Giving and setting do, if the player has
-  none.
+  none - except for somebody who has only been on other servers of the network:
+  their name is unknown here, and many economy plugins keep accounts by name.
 
 What it leaves out on purpose:
 

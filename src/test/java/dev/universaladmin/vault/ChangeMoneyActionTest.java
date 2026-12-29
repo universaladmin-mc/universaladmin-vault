@@ -6,12 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.universaladmin.action.ActionResult;
-import dev.universaladmin.action.AuditDetails;
 import dev.universaladmin.core.PlayerRef;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -32,7 +33,8 @@ class ChangeMoneyActionTest {
 
     private final TestServer server = new TestServer();
     private final FakeEconomy economy = new FakeEconomy();
-    private Economy plugin = economy;
+    private volatile Economy plugin = economy;
+    private String name = "Alex";
     private Duration timeout = Duration.ofSeconds(10);
     private double confirmAbove;
     private boolean debtAllowed;
@@ -100,17 +102,25 @@ class ChangeMoneyActionTest {
     }
 
     @Test
-    void theAuditLogGetsTheBalancesTheEconomyPluginGave() throws Exception {
-        has(100);
-        MoneyChange change = MoneyChange.of(ALEX, MoneyKind.GIVE, new BigDecimal("50.50"), "event", false);
+    void setsABalanceWithManyDecimals() throws Exception {
+        has(1234567.891234567);
+        assertDone("vault.done.set", run(MoneyKind.SET, "0"), "Alex", "$0.00", "$0.00");
+        assertEquals(0, balance());
 
-        AuditDetails details = VaultModule.details(change, run(change));
+        has(1234567.891234567);
+        assertDone("vault.done.set", run(MoneyKind.SET, "50"), "Alex", "$50.00", "$50.00");
+        assertTrue(balance() >= 50, () -> "it is " + balance());
+    }
 
-        assertEquals("event", details.reason());
-        assertEquals("$100.00", details.oldValue());
-        assertEquals("$150.50", details.newValue());
-        assertEquals("50.5", details.metadata().get(VaultModule.AMOUNT));
-        assertEquals("FakeEconomy", details.metadata().get("economy"));
+    @Test
+    void saysSoIfABalanceIsTooLargeToHitTheAmount() throws Exception {
+        has(1e18); // The next smaller double is 128 less.
+
+        ActionResult.Success<MoneyChanged> result = assertInstanceOf(ActionResult.Success.class, run(MoneyKind.SET, "50"));
+
+        assertEquals("vault.done.differently", result.messageKey().value());
+        assertEquals(50, result.value().expected().amount());
+        assertEquals(balance(), result.value().after().amount());
     }
 
     @Test
@@ -195,7 +205,8 @@ class ChangeMoneyActionTest {
 
         ActionResult.Failure<MoneyChanged> question = assertRefused("vault.error.confirm", run(MoneyKind.GIVE, "1000.01"),
                 "Alex", "$100.00", "$1,100.01", "$1,000.00");
-        assertEquals(100.0, question.metadata().get(ChangeMoneyAction.CONFIRM));
+        assertEquals(true, question.metadata().get(ChangeMoneyAction.CONFIRM));
+        assertEquals(100.0, question.metadata().get(ChangeMoneyAction.SEEN));
         assertEquals("$1,100.01", question.metadata().get(ChangeMoneyAction.AFTER));
         assertEquals(List.of(), economy.changes);
 
@@ -210,15 +221,29 @@ class ChangeMoneyActionTest {
     @Test
     void aConfirmedBalanceIsOnlySetWhileItIsStillTheOneConfirmed() throws Exception {
         has(100);
-        MoneyChange set = MoneyChange.of(ALEX, MoneyKind.SET, new BigDecimal(5000), null, false).confirmedAt(100);
+        MoneyChange set = MoneyChange.of(ALEX, MoneyKind.SET, new BigDecimal(5000), null, false).confirmedAt(100.0);
         economy.balances.put(ALEX.id(), 250.0);
 
         assertRefused("vault.error.changed-meanwhile", run(set), "Alex", "$250.00");
         assertEquals(250, balance());
 
         // Giving is right at any balance.
-        assertDone("vault.done.give", run(MoneyChange.of(ALEX, MoneyKind.GIVE, BigDecimal.TEN, null, false).confirmedAt(100)),
+        assertDone("vault.done.give", run(MoneyChange.of(ALEX, MoneyKind.GIVE, BigDecimal.TEN, null, false).confirmedAt(100.0)),
                 "Alex", "$10.00", "$260.00");
+    }
+
+    @Test
+    void withoutAnAccountNobodyHasConfirmedABalance() throws Exception {
+        confirmAbove = 1000;
+        economy.startingBalance = 100;
+        MoneyChange set = MoneyChange.of(ALEX, MoneyKind.SET, new BigDecimal(5000), null, false);
+
+        ActionResult.Failure<MoneyChanged> question = assertRefused("vault.error.confirm", run(set), "Alex", "$0.00", "$5,000.00", "$1,000.00");
+        assertTrue(question.metadata().containsKey(ChangeMoneyAction.CONFIRM));
+
+        // The account comes with 100, and that is no change by somebody else.
+        assertDone("vault.done.set", run(set.confirmedAt((Double) question.metadata().get(ChangeMoneyAction.SEEN))),
+                "Alex", "$5,000.00", "$5,000.00");
     }
 
     @Test
@@ -246,8 +271,8 @@ class ChangeMoneyActionTest {
         ActionResult.Success<MoneyChanged> result =
                 assertDone("vault.done.differently", run(MoneyKind.GIVE, "950"), "Alex", "$1,000.00", "$1,050.00");
 
-        assertEquals("$1,050.00", result.value().expected());
-        assertEquals("$1,000.00", result.value().after());
+        assertEquals("$1,050.00", result.value().expected().text());
+        assertEquals("$1,000.00", result.value().after().text());
         assertTrue(server.log.getFirst().contains("a limit of that plugin?"), server.log.toString());
     }
 
@@ -326,19 +351,6 @@ class ChangeMoneyActionTest {
     }
 
     @Test
-    void saysSoIfNobodyKnowsWhetherItWorked() throws Exception {
-        has(100);
-        economy.beforeWriting = () -> {
-            economy.beforeReading = () -> {
-                throw new IllegalStateException("connection lost");
-            };
-            throw new IllegalStateException("connection lost");
-        };
-
-        assertRefused("vault.error.unclear", run(MoneyKind.GIVE, "5"), "Alex");
-    }
-
-    @Test
     void aHangingEconomyPluginNeverReachesTheMainThread() throws Exception {
         has(100);
         timeout = Duration.ofMillis(200);
@@ -374,6 +386,78 @@ class ChangeMoneyActionTest {
         assertEquals(List.of("withdraw 70.0"), economy.changes);
     }
 
+    /** Somebody who has only ever been on another server of the network. */
+    @Test
+    void opensNoAccountForSomebodyWithoutAName() throws Exception {
+        name = null;
+        ByName byName = new ByName();
+        plugin = byName;
+
+        confirmAbove = 1; // It is said at once, not after the question.
+        for (MoneyKind kind : MoneyKind.values()) {
+            assertRefused("vault.error.no-account", run(kind, "5"), "Alex");
+        }
+        confirmAbove = 0;
+        byName.goneOnTheMainThread = true;
+        assertRefused("vault.error.no-account", run(MoneyKind.GIVE, "5"), "Alex");
+
+        assertEquals(Map.of(), byName.accounts);
+    }
+
+    /** Keeps accounts by name, and thinks nothing of a name that is missing. */
+    private static final class ByName extends FakeEconomy {
+
+        final Map<String, Double> accounts = new HashMap<>();
+        volatile boolean goneOnTheMainThread;
+
+        @Override
+        public boolean hasAccount(OfflinePlayer player) {
+            return goneOnTheMainThread && !TestServer.onMainThread() || accounts.containsKey(String.valueOf(player.getName()));
+        }
+
+        @Override
+        public boolean createPlayerAccount(OfflinePlayer player) {
+            return accounts.putIfAbsent(String.valueOf(player.getName()), 0.0) == null;
+        }
+
+        @Override
+        public double getBalance(OfflinePlayer player) {
+            return accounts.getOrDefault(String.valueOf(player.getName()), 0.0);
+        }
+
+        @Override
+        public EconomyResponse depositPlayer(OfflinePlayer player, double amount) {
+            accounts.merge(String.valueOf(player.getName()), amount, Double::sum);
+            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, null);
+        }
+    }
+
+    @Test
+    void paysNothingToAnEconomyPluginThatWasReplacedInTheMeantime() throws Exception {
+        has(100);
+        FakeEconomy reloaded = new FakeEconomy();
+        reloaded.balances.put(ALEX.id(), 100.0);
+        List<Runnable> meanwhile = List.of(
+                () -> plugin = reloaded,
+                () -> plugin = null,
+                () -> economy.enabled = false,
+                accounts::close);
+
+        for (Runnable change : meanwhile) {
+            plugin = economy;
+            economy.enabled = true;
+            economy.beforeReading = () -> {
+                if (!TestServer.onMainThread()) {
+                    change.run();
+                }
+            };
+            assertRefused("vault.error.replaced", run(MoneyKind.GIVE, "5"));
+        }
+
+        assertEquals(List.of(), economy.changes);
+        assertEquals(List.of(), reloaded.changes);
+    }
+
     @Test
     void aBalanceThatIsNoNumberIsLeftAlone() throws Exception {
         has(Double.NaN);
@@ -399,6 +483,9 @@ class ChangeMoneyActionTest {
         assertEquals("vault.error.zero", problem(MoneyKind.TAKE, "0.00", "why"));
         assertEquals("ok", problem(MoneyKind.SET, "0", null));
         assertEquals("vault.error.too-precise", problem(MoneyKind.SET, "1234567890.1234567", null));
+        assertEquals("ok", problem(MoneyKind.GIVE, "999999999999999", null));
+        assertEquals("vault.error.too-large", problem(MoneyKind.GIVE, "1000000000000000", null));
+        assertEquals("vault.error.too-large", problem(MoneyKind.TAKE, "1E+39", null));
 
         debtAllowed = true;
         assertEquals("ok", problem(MoneyKind.SET, "-5", null));
@@ -433,7 +520,7 @@ class ChangeMoneyActionTest {
     }
 
     private CompletableFuture<ActionResult<MoneyChanged>> start(MoneyChange change) {
-        return new ChangeMoneyAction(change.kind(), accounts, rules, server, id -> TestServer.player(id, "Alex"), logger)
+        return new ChangeMoneyAction(change.kind(), accounts, rules, server, id -> TestServer.player(id, name), logger)
                 .execute(null, change);
     }
 

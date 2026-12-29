@@ -15,13 +15,16 @@ final class Amounts {
 
     /** What a double holds exactly. */
     static final int DIGITS = 15;
+    /** From here on a double cannot tell one cent from the next. */
+    private static final BigDecimal TOO_LARGE = BigDecimal.TEN.pow(DIGITS);
 
     private static final int MAX_LENGTH = 40;
     private static final MathContext EXACT = new MathContext(DIGITS);
     private static final Pattern NUMBER = Pattern.compile("[+-]?\\d+([.,]\\d+)?");
     /** One separator with three digits behind it and one to three before: thousands or decimals? 0.125 can only be decimals. */
     private static final Pattern EITHER = Pattern.compile("[+-]?[1-9]\\d{0,2}[.,]\\d{3}");
-    private static final Pattern GROUPED = Pattern.compile("[+-]?\\d{1,3}([.,' ]\\d{3})+([.,]\\d+)?");
+    /** With the spaces that programs write there, too: they do not break a line. */
+    private static final Pattern GROUPED = Pattern.compile("[+-]?\\d{1,3}([.,' \u00a0\u2009\u202f]\\d{3})+([.,]\\d+)?");
 
     private Amounts() {
     }
@@ -44,14 +47,27 @@ final class Amounts {
             return Parsed.problem("vault.error.not-a-number");
         }
         boolean number = NUMBER.matcher(text).matches();
-        if (EITHER.matcher(text).matches() || !number && GROUPED.matcher(text).matches()) {
+        if (EITHER.matcher(text).matches() || !number && grouped(text)) {
             return Parsed.problem("vault.error.thousands");
         }
         if (!number) {
             return Parsed.problem("vault.error.not-a-number");
         }
         BigDecimal value = new BigDecimal(text.replace(',', '.'));
+        if (tooLarge(value)) {
+            return Parsed.problem("vault.error.too-large");
+        }
         return tooPrecise(value) ? Parsed.problem("vault.error.too-precise") : new Parsed(value, null);
+    }
+
+    /** Whether something separates the thousands: "10 000". Then it is one amount, not "10" and a word behind it. */
+    static boolean grouped(String text) {
+        return GROUPED.matcher(text).matches();
+    }
+
+    /** Even if it ends in zeros: added to a balance, the cents would be gone. */
+    static boolean tooLarge(BigDecimal value) {
+        return value.abs().compareTo(TOO_LARGE) >= 0;
     }
 
     /** More digits than an economy plugin can store: it would become another amount. */

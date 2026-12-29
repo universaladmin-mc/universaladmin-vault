@@ -49,6 +49,7 @@ final class Accounts implements AutoCloseable {
     private final Set<String> mainThreadOnly = ConcurrentHashMap.newKeySet();
     /** What is in the log already, by plugin and kind of problem - it is written again once the plugin has worked in between. */
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private volatile boolean closed;
 
     Accounts(VaultServices services, TaskScheduler scheduler, Supplier<Duration> timeout, Logger logger) {
         this.services = services;
@@ -58,8 +59,9 @@ final class Accounts implements AutoCloseable {
         this.permissionCalls = new ProviderCalls("groups", timeout);
     }
 
+    /** Empty after {@link #close}, too: an answer that comes later must not change anything any more. */
     Optional<Economy> economy() {
-        return services.economy();
+        return closed ? Optional.empty() : services.economy();
     }
 
     CompletableFuture<Money> money(OfflinePlayer player) {
@@ -196,15 +198,9 @@ final class Accounts implements AutoCloseable {
         }
     }
 
-    /** {@code amount} as {@code economy} writes it, without its colours. */
+    /** {@code amount} as {@code economy} writes it, without its colours. Never fails: the amount may have changed already. */
     static String format(Economy economy, double amount) {
-        String text = null;
-        try {
-            text = economy.format(amount);
-        } catch (RuntimeException e) {
-            // A number is still an answer.
-        }
-        String plain = withoutColors(text);
+        String plain = withoutColors(textOrNull(() -> economy.format(amount))); // A plain number is still an answer.
         return plain.isEmpty() ? Amounts.plain(Amounts.exact(amount)) : plain;
     }
 
@@ -213,8 +209,19 @@ final class Accounts implements AutoCloseable {
     }
 
     static String name(Economy economy) {
-        String name = economy.getName();
+        String name = textOrNull(economy::getName);
         return name == null || name.isBlank() ? "The economy plugin" : name;
+    }
+
+    /** What {@code text} says, {@code null} if it throws anything - also what it does not declare, as Kotlin plugins may. */
+    private static String textOrNull(Supplier<String> text) {
+        try {
+            return text.get();
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /**
@@ -247,6 +254,7 @@ final class Accounts implements AutoCloseable {
 
     @Override
     public void close() {
+        closed = true;
         economyCalls.close();
         permissionCalls.close();
     }

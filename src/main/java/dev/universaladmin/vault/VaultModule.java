@@ -84,8 +84,8 @@ final class VaultModule implements Module {
         });
     }
 
-    private static ActionDefinition<MoneyChange, MoneyChanged> definition(
-            ChangeMoneyAction action, MoneyKind kind, VaultSettings settings) {
+    static ActionDefinition<MoneyChange, MoneyChanged> definition(
+            ChangeMoneyAction action, MoneyKind kind, ChangeMoneyAction.Rules settings) {
         return ActionDefinition.builder(action)
                 .permission(kind.permission())
                 .module(ID.key().name())
@@ -105,7 +105,10 @@ final class VaultModule implements Module {
         };
     }
 
-    /** What was wanted and what came of it: the balances are the ones the economy plugin gave, not calculated ones. */
+    /**
+     * What was wanted and what came of it: the balances are the ones the economy plugin gave, not calculated ones. In the
+     * metadata they are plain numbers: "$1.2M" before and after says nothing.
+     */
     static AuditDetails details(MoneyChange change, ActionResult<MoneyChanged> result) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put(AMOUNT, Amounts.plain(change.amount()));
@@ -113,10 +116,17 @@ final class VaultModule implements Module {
         if (result instanceof ActionResult.Success<MoneyChanged> success) {
             MoneyChanged changed = success.value();
             metadata.put("economy", changed.plugin());
-            if (changed.expected() != null) {
-                metadata.put("expected", changed.expected());
+            metadata.put("before", changed.before().plain());
+            details.oldValue(changed.before().text());
+            if (changed.unclear()) {
+                metadata.put("after", "unclear");
+            } else {
+                metadata.put("after", changed.after().plain());
+                details.newValue(changed.after().text());
             }
-            details.oldValue(changed.before()).newValue(changed.after());
+            if (changed.expected() != null) {
+                metadata.put("expected", changed.expected().plain());
+            }
         }
         return details.metadata(metadata).build();
     }

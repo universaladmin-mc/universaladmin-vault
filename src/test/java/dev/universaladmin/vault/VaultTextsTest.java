@@ -23,6 +23,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class VaultTextsTest {
 
@@ -48,7 +51,7 @@ class VaultTextsTest {
     void everyTextTheCodeNamesExists() throws IOException {
         Set<String> known = TestMessages.bundled("en_US").keySet();
         Pattern key = Pattern.compile("\"(vault\\.[a-z.-]+[a-z])\"");
-        Set<String> notTexts = Set.of(ChangeMoneyAction.CONFIRM, ChangeMoneyAction.BEFORE, ChangeMoneyAction.AFTER,
+        Set<String> notTexts = Set.of(ChangeMoneyAction.CONFIRM, ChangeMoneyAction.SEEN, ChangeMoneyAction.BEFORE, ChangeMoneyAction.AFTER,
                 VaultSettings.CONFIRM_ABOVE.configPath(), VaultSettings.REQUIRE_REASON.configPath(),
                 VaultSettings.ALLOW_DEBT.configPath(), VaultSettings.TIMEOUT.configPath());
         Set<String> missing = new TreeSet<>();
@@ -121,6 +124,25 @@ class VaultTextsTest {
                 MoneyCommand.Typed.of(List.of("set", "5", "event", "Confirm")));
         assertEquals(Optional.empty(), MoneyCommand.Typed.of(List.of("give")));
         assertEquals(Optional.empty(), MoneyCommand.Typed.of(List.of("pay", "5")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"set 10 000", "give 5 000 000", "give 5 000 000 lottery", "take 1 250.50 fee", "take 1 250,50", "set 10 000 confirm",
+            "set -5 000"})
+    void aSpaceDoesNotTurnTenThousandIntoTen(String typed) {
+        MoneyCommand.Typed change = MoneyCommand.Typed.of(List.of(typed.split(" "))).orElseThrow();
+
+        assertEquals("vault.error.thousands", Amounts.parse(change.amount()).problem().value(), change.toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"give 5 20 kills, 5, 20 kills", "give 5 1000 kills, 5, 1000 kills", "give 5000 100 kills, 5000, 100 kills",
+            "give 5 100th visit, 5, 100th visit", "give 1.5 100 kills, 1.5, 100 kills"})
+    void aReasonMayStartWithANumber(String typed, String amount, String reason) {
+        MoneyCommand.Typed change = MoneyCommand.Typed.of(List.of(typed.split(" "))).orElseThrow();
+
+        assertEquals(amount, change.amount());
+        assertEquals(reason, change.reason());
     }
 
     @Test

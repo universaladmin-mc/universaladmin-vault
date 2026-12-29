@@ -9,7 +9,8 @@ import java.math.BigDecimal;
  * @param reason    for the audit log, {@code null} without one
  * @param confirmed whether staff were asked about a large amount and said yes
  * @param seen      the balance staff said yes to: if it is another one by now, nothing happens. {@code null} if they
- *                  were not asked, and for giving and taking, which are right whatever the balance is.
+ *                  were not asked, if there was no account yet, and for giving and taking, which are right whatever the
+ *                  balance is.
  */
 record MoneyChange(PlayerRef player, MoneyKind kind, BigDecimal amount, String reason, boolean confirmed, Double seen) {
 
@@ -27,16 +28,34 @@ record MoneyChange(PlayerRef player, MoneyKind kind, BigDecimal amount, String r
         return new MoneyChange(player, kind, amount, reason, confirmed, null);
     }
 
-    MoneyChange confirmedAt(double balance) {
-        return new MoneyChange(player, kind, amount, reason, true, kind == MoneyKind.SET ? balance : null);
+    /** @param seen {@code null} without an account: what it starts with is up to the economy plugin */
+    MoneyChange confirmedAt(Double seen) {
+        return new MoneyChange(player, kind, amount, reason, true, kind == MoneyKind.SET ? seen : null);
     }
 
-    /** How much is added to {@code balance}; less than zero if it is taken away. */
-    BigDecimal difference(double balance) {
+    /** What the balance has to be afterwards if it is {@code balance} now. */
+    double expected(double balance) {
+        return kind == MoneyKind.SET ? amount.doubleValue() : balance + difference(balance);
+    }
+
+    /** How much is added to {@code balance} for that; less than zero if it is taken away. */
+    double difference(double balance) {
+        double wanted = amount.doubleValue();
         return switch (kind) {
-            case GIVE -> amount;
-            case TAKE -> amount.negate();
-            case SET -> amount.subtract(Amounts.exact(balance));
+            case GIVE -> wanted;
+            // Somebody with 0.7999999999999999 has 0.80 on every screen, and that can be taken from them.
+            case TAKE -> Amounts.same(wanted, balance) ? -Math.min(wanted, balance) : -wanted;
+            case SET -> differenceTo(amount, balance);
         };
+    }
+
+    /**
+     * Counted in decimals, as economy plugins that are exact about money keep it. What is left over is rounded up: some
+     * plugins cut decimals off, and would show 49.9999999999 as 49.99.
+     */
+    private static double differenceTo(BigDecimal amount, double balance) {
+        BigDecimal exact = amount.subtract(BigDecimal.valueOf(balance));
+        double difference = exact.doubleValue();
+        return BigDecimal.valueOf(difference).compareTo(exact) < 0 ? Math.nextUp(difference) : difference;
     }
 }

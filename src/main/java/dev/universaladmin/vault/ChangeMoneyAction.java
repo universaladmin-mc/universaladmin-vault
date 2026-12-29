@@ -9,7 +9,8 @@ import dev.universaladmin.action.ActionValidator;
 import dev.universaladmin.action.ValidationError;
 import dev.universaladmin.localization.MessageKey;
 import dev.universaladmin.scheduler.TaskScheduler;
-import java.math.BigDecimal;
+import dev.universaladmin.vault.MoneyChanged.Balance;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,12 +47,15 @@ import org.bukkit.OfflinePlayer;
  *
  * <p>The answer of the economy plugin is checked, and so is the balance
  * afterwards: there are plugins that report a success although a limit stopped
- * them. Staff and the audit log get the balance that is really there.
+ * them. Staff and the audit log get the balance that is really there - or that
+ * nobody knows it, if the plugin breaks off in the middle.
  */
 final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
 
-    /** In a failure's metadata: the amount is large, ask staff and come back with {@link MoneyChange#confirmedAt} this balance. */
+    /** In a failure's metadata: the amount is large, ask staff and come back with {@link MoneyChange#confirmedAt}. */
     static final String CONFIRM = "vault.confirm";
+    /** With {@link #CONFIRM}: the balance staff are shown, as a number. Missing if the player has no account yet. */
+    static final String SEEN = "vault.seen";
     /** With {@link #CONFIRM}: the balance before and after, as text. */
     static final String BEFORE = "vault.before";
     static final String AFTER = "vault.after";
@@ -100,6 +104,9 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
             if (change.amount().signum() == 0 && change.kind() != MoneyKind.SET) {
                 return invalid("vault.error.zero");
             }
+            if (Amounts.tooLarge(change.amount())) {
+                return invalid("vault.error.too-large");
+            }
             if (Amounts.tooPrecise(change.amount())) {
                 return invalid("vault.error.too-precise");
             }
@@ -138,7 +145,7 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
         }
         String name = change.player().name();
         boolean account = Accounts.hasAccount(economy, player);
-        if (!account && kind == MoneyKind.TAKE) {
+        if (!account && (kind == MoneyKind.TAKE || !canOpenAccount(player))) {
             return refused("vault.error.no-account", name);
         }
         double balance = account ? balance(economy, player) : 0;
@@ -146,15 +153,19 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
         if (objection.isPresent()) {
             return objection;
         }
-        BigDecimal difference = change.difference(balance);
-        if (change.confirmed() || rules.confirmAbove() <= 0 || Math.abs(difference.doubleValue()) <= rules.confirmAbove()) {
+        double limit = rules.confirmAbove();
+        double difference = Math.abs(change.difference(balance));
+        if (change.confirmed() || limit <= 0 || difference <= limit || Amounts.same(difference, limit)) {
             return Optional.empty();
         }
         String before = Accounts.format(economy, balance);
-        String after = Accounts.format(economy, Amounts.exact(balance).add(difference).doubleValue());
+        String after = Accounts.format(economy, change.expected(balance));
+        Map<String, Object> question = new HashMap<>(Map.of(CONFIRM, true, BEFORE, before, AFTER, after));
+        if (account) {
+            question.put(SEEN, balance);
+        }
         return Optional.of(ActionResult.failure(FailureReason.VALIDATION, (String) null, MessageKey.of("vault.error.confirm"),
-                Map.of(CONFIRM, balance, BEFORE, before, AFTER, after),
-                name, before, after, Accounts.format(economy, rules.confirmAbove())));
+                question, name, before, after, Accounts.format(economy, limit)));
     }
 
     // --- Both ------------------------------------------------------------------
@@ -165,15 +176,18 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
         if (change.seen() != null && !Amounts.same(change.seen(), balance)) {
             return refused("vault.error.changed-meanwhile", name, Accounts.format(economy, balance));
         }
-        BigDecimal difference = change.difference(balance);
-        if (kind == MoneyKind.SET && Amounts.same(difference.doubleValue(), 0)) {
+        if (kind == MoneyKind.SET && Amounts.same(change.expected(balance), balance)) {
             return refused("vault.error.has-that", name, Accounts.format(economy, balance));
         }
-        double after = Amounts.exact(balance).add(difference).doubleValue();
-        if (difference.signum() < 0 && after < 0 && !Amounts.same(after, 0) && !rules.debtAllowed()) {
+        if (change.difference(balance) < 0 && change.expected(balance) < 0 && !rules.debtAllowed()) {
             return refused("vault.error.not-enough", name, Accounts.format(economy, balance));
         }
         return Optional.empty();
+    }
+
+    /** An economy plugin that keeps accounts by name would open one for "null", and pay the money into that. */
+    private static boolean canOpenAccount(OfflinePlayer player) {
+        return player.getName() != null;
     }
 
     private static double balance(Economy economy, OfflinePlayer player) {
@@ -187,58 +201,59 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
     // --- On the main thread ----------------------------------------------------
 
     private ActionResult<MoneyChanged> change(Economy economy, OfflinePlayer player, MoneyChange change) {
-        double before;
+        Balance before;
+        double rounding;
         try {
-            if (!Accounts.hasAccount(economy, player) && !economy.createPlayerAccount(player) && !economy.hasAccount(player)) {
-                return this.<MoneyChanged>refusal("vault.error.no-account", change.player().name());
+            // Reloaded since it was asked: money for the old one ends up in accounts nobody saves any more.
+            if (accounts.economy().orElse(null) != economy || !economy.isEnabled()) {
+                return refusal("vault.error.replaced");
             }
-            before = balance(economy, player);
-            Optional<ActionResult<MoneyChanged>> objection = objection(economy, change, before);
+            if (!Accounts.hasAccount(economy, player)
+                    && !(canOpenAccount(player) && (economy.createPlayerAccount(player) || economy.hasAccount(player)))) {
+                return refusal("vault.error.no-account", change.player().name());
+            }
+            before = Balance.of(economy, balance(economy, player));
+            rounding = roundingOf(economy);
+            Optional<ActionResult<MoneyChanged>> objection = objection(economy, change, before.amount());
             if (objection.isPresent()) {
                 return objection.get();
             }
-        } catch (RuntimeException | LinkageError e) {
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable e) {
             return notChanged(economy, e);
         }
 
-        double difference = change.difference(before).doubleValue();
+        // From here on the money may have moved, whatever is thrown: nothing gets past the audit log.
+        double difference = change.difference(before.amount());
         EconomyResponse response = null;
         Throwable thrown = null;
         try {
-            response = difference > 0
-                    ? economy.depositPlayer(player, difference)
-                    : economy.withdrawPlayer(player, everythingOr(-difference, before));
-        } catch (RuntimeException | LinkageError e) {
+            response = difference > 0 ? economy.depositPlayer(player, difference) : economy.withdrawPlayer(player, -difference);
+        } catch (Throwable e) {
             thrown = e;
-        } finally {
-            accounts.changed(player.getUniqueId());
         }
-        return outcome(economy, player, change, before, before + difference, response, thrown);
-    }
-
-    /** Somebody with 0.7999999999999999 has 0.80 on every screen, and that can be taken from them. */
-    private static double everythingOr(double amount, double balance) {
-        return Amounts.same(amount, balance) ? balance : amount;
+        accounts.changed(player.getUniqueId());
+        if (thrown instanceof VirtualMachineError) {
+            return unclear(economy, change, before, response, thrown);
+        }
+        try {
+            return outcome(economy, player, change, before, rounding, response, thrown);
+        } catch (Throwable e) {
+            return unclear(economy, change, before, response, thrown == null || e instanceof VirtualMachineError ? e : thrown);
+        }
     }
 
     private ActionResult<MoneyChanged> outcome(Economy economy, OfflinePlayer player, MoneyChange change,
-            double before, double expected, EconomyResponse response, Throwable thrown) {
+            Balance before, double rounding, EconomyResponse response, Throwable thrown) {
         String name = change.player().name();
         boolean accepted = response != null && response.transactionSuccess();
-        double tolerance;
-        double after;
-        try {
-            tolerance = roundingOf(economy);
-            after = balance(economy, player);
-        } catch (RuntimeException | LinkageError e) {
-            logger.log(Level.WARNING, Accounts.name(economy) + " could not say what " + name + " has after a change ("
-                    + kind.word() + " " + Amounts.plain(change.amount()) + ")", thrown == null ? e : thrown);
-            return refusal("vault.error.unclear", name);
-        }
-        if (accepted && Amounts.same(after, before) && Amounts.within(response.balance, expected, tolerance)) {
+        double expected = change.expected(before.amount());
+        double after = balance(economy, player);
+        if (accepted && Amounts.same(after, before.amount()) && Amounts.within(response.balance, expected, rounding)) {
             after = response.balance; // It has the money, and writes it down a moment later.
         }
-        if (!accepted && Amounts.same(after, before)) {
+        if (!accepted && Amounts.same(after, before.amount())) {
             if (thrown != null) {
                 return notChanged(economy, thrown);
             }
@@ -247,17 +262,34 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
                     : refusal("vault.error.refused-because", Accounts.name(economy), why);
         }
 
-        String afterText = Accounts.format(economy, after);
-        boolean asExpected = Amounts.within(after, expected, tolerance);
-        MoneyChanged changed = new MoneyChanged(Accounts.format(economy, before), afterText,
-                asExpected ? null : Accounts.format(economy, expected), Accounts.name(economy));
-        if (!asExpected) {
-            logger.log(Level.WARNING, "After '" + kind.word() + " " + Amounts.plain(change.amount()) + "' " + name + " should have "
-                    + expected + ", but " + changed.plugin() + " says " + after + " - a limit of that plugin?", thrown);
-            return ActionResult.success(changed, MessageKey.of("vault.done.differently"), name, afterText, changed.expected());
+        Balance now = Balance.of(economy, after);
+        if (!Amounts.within(after, expected, rounding)) {
+            MoneyChanged changed = new MoneyChanged(before, now, Balance.of(economy, expected), Accounts.name(economy));
+            logger.log(Level.WARNING, "After '" + asked(change) + "' " + name + " should have " + expected + ", but "
+                    + changed.plugin() + " says " + after + " - a limit of that plugin?", thrown);
+            return ActionResult.success(changed, MessageKey.of("vault.done.differently"), name, now.text(), changed.expected().text());
         }
-        return ActionResult.success(changed, MessageKey.of("vault.done." + kind.word()), name,
-                Accounts.format(economy, change.amount().doubleValue()), afterText);
+        return ActionResult.success(new MoneyChanged(before, now, null, Accounts.name(economy)),
+                MessageKey.of("vault.done." + kind.word()), name, Accounts.format(economy, change.amount().doubleValue()), now.text());
+    }
+
+    /**
+     * The economy plugin cannot say what the player has now. For the audit log that is a change: an entry too many can
+     * be looked into, money without an entry cannot. A server that is out of memory has to know, so that error goes on.
+     */
+    private ActionResult<MoneyChanged> unclear(Economy economy, MoneyChange change, Balance before, EconomyResponse response, Throwable error) {
+        String name = change.player().name();
+        logger.log(Level.WARNING, "Nobody knows whether '" + asked(change) + "' has reached " + name + ": " + Accounts.name(economy)
+                + (response == null ? " threw an error" : " called it " + response.type + ", but cannot say what is there now")
+                + ". Before, it was " + before.plain() + ".", error);
+        if (error instanceof VirtualMachineError outOfMemory) {
+            throw outOfMemory;
+        }
+        return ActionResult.success(new MoneyChanged(before, null, null, Accounts.name(economy)), MessageKey.of("vault.error.unclear"), name);
+    }
+
+    private String asked(MoneyChange change) {
+        return kind.word() + " " + Amounts.plain(change.amount());
     }
 
     /** Half of the smallest amount there is: as much as a rounding economy plugin may be off. */

@@ -5,12 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import net.milkbowl.vault.chat.Chat;
 import net.milkbowl.vault.economy.Economy;
@@ -18,11 +25,15 @@ import net.milkbowl.vault.permission.Permission;
 import org.bukkit.OfflinePlayer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class AccountsTest {
 
     private static final UUID ALEX = UUID.randomUUID();
     private static final OfflinePlayer PLAYER = TestServer.player(ALEX, "Alex");
+
+    @TempDir
+    private Path folder;
 
     private final TestServer server = new TestServer();
     private final FakeEconomy economy = new FakeEconomy();
@@ -155,6 +166,47 @@ class AccountsTest {
         assertEquals("$5.00", TestServer.await(third).text());
         TestServer.await(first);
         assertEquals(2, economy.readers.size());
+    }
+
+    @Test
+    void switchingOffDoesNotCloseTheFileAPluginIsReading() throws Exception {
+        Path file = Files.write(folder.resolve("accounts.db"), new byte[64]);
+        CountDownLatch reading = new CountDownLatch(2);
+        AtomicBoolean goOn = new AtomicBoolean(true);
+        try (FileChannel database = FileChannel.open(file)) {
+            economy.balances.put(ALEX, 5.0);
+            economy.beforeReading = () -> {
+                reading.countDown();
+                while (goOn.get()) {
+                    read(database);
+                }
+            };
+            CompletableFuture<Money> answer = accounts.money(PLAYER);
+            UUID other = UUID.randomUUID();
+            economy.balances.put(other, 6.0);
+            accounts.money(TestServer.player(other, "Other"));
+            UUID waiting = UUID.randomUUID();
+            economy.balances.put(waiting, 7.0);
+            accounts.money(TestServer.player(waiting, "Waiting"));
+            reading.await();
+
+            accounts.close();
+            Thread.sleep(50);
+            goOn.set(false);
+
+            assertEquals("$5.00", TestServer.await(answer).text());
+            assertTrue(database.isOpen(), "an interrupted thread closes the channel it reads from, for everybody");
+            Thread.sleep(50);
+            assertEquals(2, economy.readers.size(), "whoever was still waiting is not asked any more");
+        }
+    }
+
+    private static void read(FileChannel database) {
+        try {
+            database.read(ByteBuffer.allocate(8), 0);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Test
