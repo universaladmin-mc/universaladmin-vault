@@ -105,10 +105,11 @@ class AuditLogTest {
         assertDone("vault.done.give", run(MoneyKind.GIVE, "50.50"));
 
         AuditEvent entry = onlyEntry();
-        assertEquals("Gave Alex 50.5", entry.summary());
+        assertEquals("Gave Alex $50.50", entry.summary());
         assertEquals("event", entry.reason());
         assertEquals("$100.00", entry.oldValue());
         assertEquals("$150.50", entry.newValue());
+        assertEquals("$50.50", entry.metadata().get(VaultModule.AMOUNT_TEXT));
         assertEquals("50.5", entry.metadata().get(VaultModule.AMOUNT));
         assertEquals("FakeEconomy", entry.metadata().get("economy"));
         assertNull(entry.metadata().get("expected"));
@@ -178,6 +179,7 @@ class AuditLogTest {
 
         assertEquals("$100.00", onlyEntry().oldValue());
         assertEquals("5100", onlyEntry().newValue());
+        assertEquals("Gave Alex 5000", onlyEntry().summary());
     }
 
     @Test
@@ -232,7 +234,7 @@ class AuditLogTest {
                 });
         ActionRegistry registry = new ActionRegistry();
         registry.register(VaultModule.definition(
-                new ChangeMoneyAction(kind, accounts, RULES, server, id -> TestServer.player(id, "Alex"), logger), kind, RULES));
+                new ChangeMoneyAction(kind, accounts, RULES, server, id -> TestServer.player(id, "Alex"), logger), kind, RULES, accounts));
         return TestServer.await(new ActionExecutor(registry, log, logger).execute(kind.action(),
                 new ActionContext(Actor.console(), Source.COMMAND), MoneyChange.of(ALEX, kind, new BigDecimal(amount), "event", false)));
     }

@@ -49,6 +49,11 @@ final class MoneyPage extends AbstractGuiPage {
     }
 
     @Override
+    protected boolean mayOpen(Player viewer) {
+        return viewer.hasPermission(VaultModule.VIEW.value());
+    }
+
+    @Override
     protected Component title(Player viewer) {
         return text("vault.gui.page.title", target.name());
     }
@@ -122,7 +127,7 @@ final class MoneyPage extends AbstractGuiPage {
 
     private GuiItem entry(AuditEvent event) {
         String kind = event.type().key().name();
-        Object amount = event.metadata().get(VaultModule.AMOUNT);
+        Object amount = event.metadata().get(VaultModule.AMOUNT_TEXT);
         List<Component> lore = new ArrayList<>();
         lore.add(text("vault.gui.history.time", TIME.format(event.timestamp())));
         if (event.oldValue() != null && event.newValue() != null) {

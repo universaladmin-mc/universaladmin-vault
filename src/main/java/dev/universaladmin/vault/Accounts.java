@@ -1,6 +1,7 @@
 package dev.universaladmin.vault;
 
 import dev.universaladmin.scheduler.TaskScheduler;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,6 +197,11 @@ final class Accounts implements AutoCloseable {
         } catch (RuntimeException e) {
             return null; // The group is worth showing without it.
         }
+    }
+
+    /** {@code amount} as the economy plugin writes it, a plain number if there is none (any more). */
+    String text(BigDecimal amount) {
+        return economy().map(economy -> format(economy, amount.doubleValue())).orElseGet(() -> Amounts.plain(amount));
     }
 
     /** {@code amount} as {@code economy} writes it, without its colours. Never fails: the amount may have changed already. */

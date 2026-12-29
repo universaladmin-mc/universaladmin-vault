@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -79,6 +80,28 @@ class VaultTextsTest {
             assertTrue(known.contains("settings.entry." + setting.configPath() + ".description"), setting.configPath());
         }
         assertEquals(Set.of(), missing);
+    }
+
+    /** The button of a form is 150 pixels wide. The game moves what does not fit back and forth, so nobody can read it at once. */
+    @Test
+    void theButtonsOfFormsShowTheirWholeText() {
+        for (String locale : List.of("en_US", "de_DE")) {
+            for (MoneyKind kind : MoneyKind.values()) {
+                String text = plain(MiniMessage.miniMessage().deserialize(TestMessages.bundled(locale).get("vault.gui.button." + kind.word())));
+                assertTrue(width(text) <= 146, locale + " " + text + ": " + width(text));
+            }
+        }
+    }
+
+    /** Of the letters in the game's font, in pixels with the gap behind them. */
+    private static int width(String text) {
+        return text.chars().map(letter -> switch (letter) {
+            case 'i', '!', ',', '.', ':', ';', '|', '\'' -> 2;
+            case 'l' -> 3;
+            case 't', 'I', ' ' -> 4;
+            case 'f', 'k', '(', ')', '"', '*', '<', '>' -> 5;
+            default -> 6;
+        }).sum();
     }
 
     @Test

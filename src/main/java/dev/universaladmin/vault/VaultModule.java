@@ -1,6 +1,7 @@
 package dev.universaladmin.vault;
 
 import dev.universaladmin.action.ActionDefinition;
+import dev.universaladmin.action.ActionExecutor;
 import dev.universaladmin.action.ActionResult;
 import dev.universaladmin.action.ActionTarget;
 import dev.universaladmin.action.AuditDetails;
@@ -39,6 +40,8 @@ final class VaultModule implements Module {
     static final String AUDIT_VIEW = "universaladmin.audit.view";
     /** In the metadata of an audit entry: the amount, as a plain number. */
     static final String AMOUNT = "amount";
+    /** The same as the economy plugin writes it. Entries of version 1.0.0 have the plain number here, too. */
+    static final String AMOUNT_TEXT = ActionExecutor.AUDIT_ARG_PREFIX + 0;
 
     private static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Vault")
             .description("Balance and group on the player profile, and audited actions that give, take and set money.")
@@ -70,7 +73,7 @@ final class VaultModule implements Module {
         context.resources().closeable(accounts::close);
         for (MoneyKind kind : MoneyKind.values()) {
             context.registerAction(definition(new ChangeMoneyAction(kind, accounts, settings, platform.scheduler(),
-                    server::getOfflinePlayer, plugin.getLogger()), kind, settings));
+                    server::getOfflinePlayer, plugin.getLogger()), kind, settings, accounts));
         }
         MoneyGui gui = new MoneyGui(platform, accounts, plugin.getLogger());
         context.registerCommand(new MoneyCommand(gui));
@@ -85,14 +88,14 @@ final class VaultModule implements Module {
     }
 
     static ActionDefinition<MoneyChange, MoneyChanged> definition(
-            ChangeMoneyAction action, MoneyKind kind, ChangeMoneyAction.Rules settings) {
+            ChangeMoneyAction action, MoneyKind kind, ChangeMoneyAction.Rules settings, Accounts accounts) {
         return ActionDefinition.builder(action)
                 .permission(kind.permission())
                 .module(ID.key().name())
                 .validator(ChangeMoneyAction.validator(settings))
                 .target(change -> Optional.of(ActionTarget.player(change.player().id(), change.player().name())))
-                .auditSummary(change -> summary(kind, Amounts.plain(change.amount()), change.player().name()))
-                .auditArgs(change -> List.of(Amounts.plain(change.amount())))
+                .auditSummary(change -> summary(kind, accounts.text(change.amount()), change.player().name()))
+                .auditArgs(change -> List.of(accounts.text(change.amount())))
                 .auditDetails(VaultModule::details)
                 .build();
     }

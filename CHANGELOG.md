@@ -2,6 +2,17 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.1] - 2026-12-30
+
+### Fixed
+
+- The audit log and the list of changes on the money page left out the
+  currency: "Alex gave Steve 350". They write amounts like everything else now,
+  the way your economy plugin does: "$350". Older entries stay as they are.
+- Whoever has the money page open and loses `universaladmin.vault.view` can no
+  longer go on using it: the menu closes with the next click or update
+  (UniversalAdmin 2.5 or newer).
+
 ## [1.0.0] - 2026-12-29
 
 First release. Needs UniversalAdmin 2.3 or newer and Vault 1.7 or newer.
