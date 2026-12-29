@@ -1,28 +1,31 @@
+<img src="assets/icon.png" alt="UniversalAdmin Vault" width="96" align="right">
+
 # UniversalAdmin Vault
 
 [![Build](https://github.com/universaladmin-mc/universaladmin-vault/actions/workflows/build.yml/badge.svg)](https://github.com/universaladmin-mc/universaladmin-vault/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/universaladmin-mc/universaladmin-vault?label=release)](https://github.com/universaladmin-mc/universaladmin-vault/releases/latest)
 
-[Vault](https://www.spigotmc.org/resources/vault.34315/) for UniversalAdmin: a
-player's money and group on their profile, and an answer to "who gave them that
-much money, and why?".
+A player's money and group from
+[Vault](https://www.spigotmc.org/resources/vault.34315/) on their profile in
+UniversalAdmin, and an answer to "who gave them that much money, and why?".
+
+An official extension for
+[UniversalAdmin](https://github.com/universaladmin-mc/UniversalAdmin), the free
+all-in-one admin plugin for Paper.
+
+## What it does
 
 - **On the profile:** balance, group and prefix of a player, online or not,
   from whatever economy and permission plugin works with Vault. If there is
   none, or it does not answer, the profile says so.
-- **Give, take and set money** from the menu or with a command, each with a
+- **Give, take and set money:** from the menu or with a command, each with a
   permission of its own. Large amounts are asked about first, nobody ends up
   below zero, and staff only reach players their rank lets them.
 - **In the audit log:** who, how much, why, and the balance before and after.
   The player's money page lists the last changes by staff.
 
-An official extension for [UniversalAdmin](https://github.com/universaladmin-mc/UniversalAdmin),
-the free all-in-one admin plugin for Paper.
-
-- **Download:** the [releases](https://github.com/universaladmin-mc/universaladmin-vault/releases) -
-  put the jar next to UniversalAdmin and Vault in `plugins/` and restart.
-  UniversalAdmin's update check covers this extension too.
-- **Bugs and ideas:** [UniversalAdmin's issues](https://github.com/universaladmin-mc/UniversalAdmin/issues)
+## Requirements
 
 | | Supported versions |
 |---|---|
@@ -36,14 +39,29 @@ the free all-in-one admin plugin for Paper.
 Vault itself keeps no money and no groups. It only passes on what other plugins
 know.
 
+Tried on Paper 1.21.7, 1.21.11 and 26.4.1 with Vault 1.7.3 and EssentialsX
+2.22.1. LuckPerms, other economy plugins and VaultUnlocked are not tested.
+Purpur is built on Paper and can run it, too, but is not tested either. Spigot,
+CraftBukkit and Folia are not supported.
+
+## Installation
+
+1. Put `universaladmin-vault-<version>.jar` from the
+   [releases](https://github.com/universaladmin-mc/universaladmin-vault/releases)
+   next to UniversalAdmin, Vault and your economy plugin into `plugins/`.
+2. Restart the server. `/admin modules` lists the extension.
+
+There is nothing to set up. UniversalAdmin looks for new versions of the
+extension along with its own.
+
 ## Menu
 
-**Money & group** on a player's profile (`/admin` → Players) shows the balance,
-the group and the prefix. A click opens the money page: the same at a glance,
-buttons to give, take and set money, and the last changes by staff with their
-reasons. That last row is for those who may read the audit log.
+**Money & group** on a player's profile (`/admin` → **Players**) shows the
+balance, the group and the prefix. A click opens the money page: the same at a
+glance, buttons to give, take and set money, and the last changes by staff with
+their reasons. That last row is for those who may read the audit log.
 
-## Command
+## Commands
 
 | Command | What it does |
 |---|---|
@@ -79,27 +97,22 @@ to staff with a rank. The last three include the first.
 
 ## Settings
 
-In `/admin settings` or under `vault:` in UniversalAdmin's `config.yml`. They
-count at once.
+In `/admin` → **Settings** → **vault**, or under `vault:` in UniversalAdmin's
+`config.yml`. They count at once.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `vault.confirm-above` | `10000` | Ask before more money than this is given, taken or set at once. `0` never asks |
+| `vault.confirm-above` | `10000` | Ask before more money than this is given, taken or set at once; `0`: never ask |
 | `vault.require-reason` | `false` | No change without a reason |
-| `vault.allow-debt` | `false` | Staff can take more than a player has - if the economy plugin allows a negative balance |
+| `vault.allow-debt` | `false` | Staff can take more than a player has, if the economy plugin allows a negative balance |
 | `vault.timeout` | `5s` | How long to wait for the economy or permission plugin (1s - 60s) |
 
 ## Good to know
 
-- **A slow economy plugin does not slow down the server.** Balances and groups
-  are read outside of the main thread, with a time limit. A plugin that insists
-  on the main thread is asked there.
-- **Changes happen on the main thread**, one after the other. Shops and jobs
-  make theirs there, and most economy plugins read a balance, add to it and
-  write it back without protecting it: a deposit from another thread at the
-  same moment could swallow one of the two. Before that, the plugin is asked
-  outside of the main thread, so one that hangs is noticed where it holds up
-  nobody.
+- **A slow economy plugin** does not slow down the server: it is asked outside of
+  the main thread and with a time limit, unless it insists on the main thread.
+  Only the change itself happens there, one after the other, so that none gets
+  lost between those of shops and jobs.
 - **Setting a balance** adds or subtracts the difference, because Vault has no
   "set". If the balance has changed since staff confirmed it in the menu, nothing
   happens and they see the new one.
@@ -116,16 +129,21 @@ count at once.
 - **Looking never opens an account.** Giving and setting do, if the player has
   none - except for somebody who has only been on other servers of the network:
   their name is unknown here, and many economy plugins keep accounts by name.
+- **Left out on purpose: a list of the richest players.** Vault cannot answer
+  that. It would mean asking for every player who was ever on the server, one by
+  one. Your economy plugin has a command for it, usually `/baltop`.
+- **Left out on purpose: changing groups.** Permission plugins have better tools
+  for that, with worlds, servers and expiry dates.
+- **Left out on purpose: several currencies and banks.** What is shown and
+  changed is the main currency, the one every plugin gets from Vault.
 
-What it leaves out on purpose:
+## Support
 
-- **A list of the richest players:** Vault cannot answer that. It would mean
-  asking for every player who was ever on the server, one by one. Your economy
-  plugin has a command for it, usually `/baltop`.
-- **Changing groups:** permission plugins have better tools for that, with
-  worlds, servers and expiry dates.
-- **Several currencies and banks:** what is shown and changed is the main
-  currency, the one every plugin gets from Vault.
+- Documentation:
+  [UniversalAdmin Vault](https://universaladmin-mc.github.io/UniversalAdmin/extensions/vault/)
+- Bugs and ideas:
+  [issues of UniversalAdmin](https://github.com/universaladmin-mc/UniversalAdmin/issues),
+  the one place for all extensions
 
 ## Building
 
