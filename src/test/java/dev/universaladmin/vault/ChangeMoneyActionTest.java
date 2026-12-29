@@ -8,12 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.universaladmin.action.ActionResult;
 import dev.universaladmin.core.PlayerRef;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -110,6 +112,70 @@ class ChangeMoneyActionTest {
         has(1234567.891234567);
         assertDone("vault.done.set", run(MoneyKind.SET, "50"), "Alex", "$50.00", "$50.00");
         assertTrue(balance() >= 50, () -> "it is " + balance());
+    }
+
+    @Test
+    void worksWithAPluginThatHasAHairLessThanItSays() throws Exception {
+        InDecimals decimals = new InDecimals();
+        plugin = decimals;
+        Random random = new Random(1);
+        for (int i = 0; i < 200; i++) {
+            // What is left after many payments: more digits than a double can say.
+            BigDecimal before = new BigDecimal(1e6 + 1e6 * random.nextDouble()).add(new BigDecimal(random.nextDouble()).movePointLeft(10));
+
+            decimals.balance = before;
+            assertDone("vault.done.set", run(MoneyKind.SET, "0"), "Alex", "$0", "$0");
+            assertTrue(decimals.balance.signum() >= 0 && decimals.balance.doubleValue() < 1e-9, () -> before + " became " + decimals.balance);
+
+            decimals.balance = before;
+            assertDone("vault.done.set", run(MoneyKind.SET, "50"), "Alex", "$50", "$50");
+        }
+    }
+
+    /** Like EssentialsX: keeps every decimal, answers with a double, and cuts off for the screen what is less than a cent. */
+    private static final class InDecimals extends FakeEconomy {
+
+        volatile BigDecimal balance = BigDecimal.ZERO;
+
+        @Override
+        public boolean hasAccount(OfflinePlayer player) {
+            return true;
+        }
+
+        @Override
+        public double getBalance(OfflinePlayer player) {
+            return balance.doubleValue();
+        }
+
+        @Override
+        public boolean has(OfflinePlayer player, double amount) {
+            return balance.compareTo(BigDecimal.valueOf(amount)) >= 0;
+        }
+
+        @Override
+        public EconomyResponse withdrawPlayer(OfflinePlayer player, double amount) {
+            if (!has(player, amount)) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Loan was not permitted!");
+            }
+            balance = balance.subtract(BigDecimal.valueOf(amount));
+            return new EconomyResponse(amount, getBalance(player), EconomyResponse.ResponseType.SUCCESS, null);
+        }
+
+        @Override
+        public String format(double amount) {
+            return "$" + BigDecimal.valueOf(amount).setScale(2, RoundingMode.FLOOR).stripTrailingZeros().toPlainString();
+        }
+    }
+
+    @Test
+    void doesNotNeedAPluginToKnowWhetherThereIsEnough() throws Exception {
+        has(100);
+        economy.beforeComparing = () -> {
+            throw new AbstractMethodError("has");
+        };
+
+        assertDone("vault.done.set", run(MoneyKind.SET, "0"), "Alex", "$0.00", "$0.00");
+        assertEquals(0, balance());
     }
 
     @Test

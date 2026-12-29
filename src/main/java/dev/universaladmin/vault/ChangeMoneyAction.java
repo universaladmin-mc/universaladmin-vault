@@ -203,6 +203,7 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
     private ActionResult<MoneyChanged> change(Economy economy, OfflinePlayer player, MoneyChange change) {
         Balance before;
         double rounding;
+        double difference;
         try {
             // Reloaded since it was asked: money for the old one ends up in accounts nobody saves any more.
             if (accounts.economy().orElse(null) != economy || !economy.isEnabled()) {
@@ -218,6 +219,10 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
             if (objection.isPresent()) {
                 return objection.get();
             }
+            difference = change.difference(before.amount());
+            if (difference < 0 && !has(economy, player, before.amount())) {
+                difference = change.difference(Math.nextDown(before.amount()));
+            }
         } catch (VirtualMachineError e) {
             throw e;
         } catch (Throwable e) {
@@ -225,7 +230,6 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
         }
 
         // From here on the money may have moved, whatever is thrown: nothing gets past the audit log.
-        double difference = change.difference(before.amount());
         EconomyResponse response = null;
         Throwable thrown = null;
         try {
@@ -241,6 +245,18 @@ final class ChangeMoneyAction implements Action<MoneyChange, MoneyChanged> {
             return outcome(economy, player, change, before, rounding, response, thrown);
         } catch (Throwable e) {
             return unclear(economy, change, before, response, thrown == null || e instanceof VirtualMachineError ? e : thrown);
+        }
+    }
+
+    /**
+     * Whether the balance is really there: EssentialsX keeps more decimals than a double has, so it may own a hair less
+     * than it says, and refuses to take all of that. What is left over then is less than any plugin shows.
+     */
+    private static boolean has(Economy economy, OfflinePlayer player, double balance) {
+        try {
+            return economy.has(player, balance);
+        } catch (RuntimeException | LinkageError e) {
+            return true; // Nothing needs this answer. If the plugin is broken, the change itself shows it.
         }
     }
 

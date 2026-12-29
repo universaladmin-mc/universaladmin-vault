@@ -30,6 +30,7 @@ class FakeEconomy extends AbstractEconomy {
     volatile boolean admitsLimit;
     volatile int decimals = 2;
     volatile Runnable beforeReading = () -> { };
+    volatile Runnable beforeComparing = () -> { };
     volatile Runnable beforeWriting = () -> { };
     volatile Runnable afterWriting = () -> { };
 
@@ -66,6 +67,12 @@ class FakeEconomy extends AbstractEconomy {
         beforeReading.run();
         // EssentialsX does the same: asking for a balance opens an account.
         return balances.computeIfAbsent(player.getUniqueId(), id -> startingBalance);
+    }
+
+    @Override
+    public boolean has(OfflinePlayer player, double amount) {
+        beforeComparing.run();
+        return balances.getOrDefault(player.getUniqueId(), 0.0) >= amount;
     }
 
     @Override
