@@ -1,0 +1,7 @@
+name: UniversalAdminVault
+version: '${version}'
+main: dev.universaladmin.vault.VaultPlugin
+api-version: '1.21.7'
+description: Vault for UniversalAdmin - balance and group on the player profile, and audited actions that give, take and set money.
+website: https://github.com/universaladmin-mc/universaladmin-vault
+depend: [UniversalAdmin, Vault]

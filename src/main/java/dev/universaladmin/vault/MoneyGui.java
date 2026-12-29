@@ -1,0 +1,127 @@
+package dev.universaladmin.vault;
+
+import dev.universaladmin.action.ActionResult;
+import dev.universaladmin.core.PlayerRef;
+import dev.universaladmin.core.UniversalAdmin;
+import dev.universaladmin.gui.ConfirmationDialog;
+import dev.universaladmin.gui.ConfirmationDialog.DangerLevel;
+import dev.universaladmin.gui.GuiActions;
+import dev.universaladmin.gui.GuiForm;
+import dev.universaladmin.localization.LocaleScope;
+import dev.universaladmin.localization.MessageKey;
+import dev.universaladmin.scheduler.TaskScheduler;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
+
+/** What the money menus share: the lookups, and the way from a button to a changed balance. */
+final class MoneyGui {
+
+    private static final int AMOUNT_LENGTH = 40;
+
+    private final UniversalAdmin platform;
+    private final Accounts accounts;
+    private final VaultTexts texts;
+    private final Logger logger;
+
+    MoneyGui(UniversalAdmin platform, Accounts accounts, Logger logger) {
+        this.platform = platform;
+        this.accounts = accounts;
+        this.texts = new VaultTexts(platform.messages());
+        this.logger = logger;
+    }
+
+    UniversalAdmin platform() {
+        return platform;
+    }
+
+    VaultTexts texts() {
+        return texts;
+    }
+
+    TaskScheduler scheduler() {
+        return platform.scheduler();
+    }
+
+    MoneyPage page(PlayerRef target) {
+        return new MoneyPage(this, target);
+    }
+
+    CompletableFuture<Money> money(PlayerRef target) {
+        return accounts.money(Bukkit.getOfflinePlayer(target.id()));
+    }
+
+    /** In the world the player is in: permission plugins can give out groups and prefixes for single worlds. */
+    CompletableFuture<Groups> groups(PlayerRef target) {
+        OfflinePlayer player = Bukkit.getOfflinePlayer(target.id());
+        Player online = player.getPlayer();
+        return accounts.groups(player, online == null ? null : online.getWorld().getName());
+    }
+
+    /** Asks for amount and reason, and does it. The money page of {@code target} is where this starts and ends. */
+    void change(Player viewer, PlayerRef target, MoneyKind kind, Money money) {
+        form(viewer, target, kind, money, "", "", null);
+    }
+
+    private void form(Player viewer, PlayerRef target, MoneyKind kind, Money money, String amount, String reason, MessageKey problem) {
+        GuiForm.Builder form = GuiForm.builder(texts.text("vault.gui.form." + kind.word(), target.name()))
+                .message(texts.balance(money));
+        if (problem != null) {
+            form.message(texts.text(problem.value()));
+        }
+        form.text("amount", texts.text("vault.gui.form.amount-" + kind.word()), amount, AMOUNT_LENGTH)
+                .text("reason", texts.text("vault.gui.form.reason"), reason, MoneyChange.REASON_LENGTH)
+                .open(viewer, texts.text("vault.gui.button." + kind.word()), texts.text("gui.cancel"), response -> {
+                    Amounts.Parsed parsed = Amounts.parse(response.text("amount"));
+                    if (parsed.valid()) {
+                        run(viewer, MoneyChange.of(target, kind, parsed.value(), response.textOrNull("reason"), false));
+                    } else {
+                        // Back to the form with what was typed: a slip in a number is no reason to start over.
+                        form(viewer, target, kind, money, response.text("amount"), response.text("reason"), parsed.problem());
+                    }
+                }, () -> page(target).open(viewer));
+    }
+
+    private void run(Player viewer, MoneyChange change) {
+        String locale = LocaleScope.current();
+        Runnable backToPage = GuiActions.ifStillThere(viewer, () -> page(change.player()).open(viewer));
+        platform.actionExecutor().<MoneyChange, MoneyChanged>execute(change.kind().action(), GuiActions.contextFor(viewer), change)
+                .whenComplete((result, error) -> scheduler().runOnMainThread(() -> LocaleScope.run(locale, () -> {
+                    if (!viewer.isOnline()) {
+                        return;
+                    }
+                    if (error != null) {
+                        logger.log(Level.SEVERE, "Changing the balance of " + change.player().name() + " failed unexpectedly", error);
+                        viewer.sendMessage(texts.text("gui.error"));
+                    } else if (result instanceof ActionResult.Failure<MoneyChanged> failure
+                            && failure.metadata().get(ChangeMoneyAction.CONFIRM) instanceof Double balance) {
+                        GuiActions.ifStillThere(viewer, () -> confirm(viewer, change, balance, failure)).run();
+                        return;
+                    } else {
+                        GuiActions.report(viewer, platform.messages(), result, null);
+                    }
+                    backToPage.run();
+                })));
+    }
+
+    private void confirm(Player viewer, MoneyChange change, double balance, ActionResult.Failure<MoneyChanged> failure) {
+        List<Component> description = new ArrayList<>();
+        description.add(texts.text("vault.gui.confirm.player", change.player().name()));
+        description.add(texts.text("vault.gui.confirm.before", failure.metadata().get(ChangeMoneyAction.BEFORE)));
+        description.add(texts.text("vault.gui.confirm.after", failure.metadata().get(ChangeMoneyAction.AFTER)));
+        if (change.reason() != null) {
+            description.add(texts.text("vault.gui.confirm.reason", change.reason()));
+        }
+        ConfirmationDialog.open(viewer, platform.guiFramework(), platform.messages(),
+                texts.text("vault.gui.confirm.title"), description,
+                change.kind() == MoneyKind.GIVE ? DangerLevel.WARNING : DangerLevel.DANGEROUS,
+                context -> run(viewer, change.confirmedAt(balance)),
+                context -> page(change.player()).open(viewer));
+    }
+}

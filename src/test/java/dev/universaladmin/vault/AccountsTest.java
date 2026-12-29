@@ -1,0 +1,327 @@
+package dev.universaladmin.vault;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.stream.IntStream;
+import net.milkbowl.vault.chat.Chat;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.permission.Permission;
+import org.bukkit.OfflinePlayer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class AccountsTest {
+
+    private static final UUID ALEX = UUID.randomUUID();
+    private static final OfflinePlayer PLAYER = TestServer.player(ALEX, "Alex");
+
+    private final TestServer server = new TestServer();
+    private final FakeEconomy economy = new FakeEconomy();
+    private Economy plugin = economy;
+    private Permission permission;
+    private Chat chat;
+    private Duration timeout = Duration.ofSeconds(10);
+    private final Accounts accounts = new Accounts(new VaultServices() {
+        @Override
+        public Optional<Economy> economy() {
+            return Optional.ofNullable(plugin);
+        }
+
+        @Override
+        public Optional<Permission> permission() {
+            return Optional.ofNullable(permission);
+        }
+
+        @Override
+        public Optional<Chat> chat() {
+            return Optional.ofNullable(chat);
+        }
+    }, server, () -> timeout, server.logger());
+
+    @AfterEach
+    void stop() {
+        accounts.close();
+        server.close();
+    }
+
+    @Test
+    void readsABalanceWithoutTheColoursOfThePlugin() throws Exception {
+        economy.balances.put(ALEX, 1234.5);
+
+        assertEquals(Money.known(1234.5, "$1,234.50"), money());
+    }
+
+    @Test
+    void lookingOpensNoAccount() throws Exception {
+        assertEquals(Money.State.NO_ACCOUNT, money().state());
+        assertTrue(economy.balances.isEmpty());
+        assertTrue(economy.readers.isEmpty());
+    }
+
+    @Test
+    void somebodyWithoutANameHereHasNoAccountAndIsNoError() throws Exception {
+        OfflinePlayer neverHere = TestServer.player(UUID.randomUUID(), null);
+
+        assertEquals(Money.State.NO_ACCOUNT, TestServer.await(accounts.money(neverHere)).state());
+        permission = new FakePermission();
+        assertEquals(Groups.State.NO_PLAYER, TestServer.await(accounts.groups(neverHere, null)).state());
+        assertEquals(List.of(), server.log);
+    }
+
+    @Test
+    void saysWhyThereIsNoBalance() throws Exception {
+        economy.balances.put(ALEX, 1.0);
+        economy.enabled = false;
+        assertEquals(Money.State.NO_PLUGIN, money().state());
+        plugin = null;
+        assertEquals(Money.State.NO_PLUGIN, money().state());
+
+        plugin = economy;
+        economy.enabled = true;
+        economy.beforeReading = () -> {
+            throw new NoClassDefFoundError("gone");
+        };
+        assertEquals(Money.State.FAILED, money().state());
+        assertEquals(Money.State.FAILED, money().state());
+        assertEquals(1, server.log.size(), "one line in the log, not one per look");
+
+        economy.beforeReading = () -> { };
+        assertEquals(Money.State.KNOWN, money().state());
+        economy.balances.put(ALEX, Double.POSITIVE_INFINITY);
+        assertEquals(Money.State.FAILED, money().state());
+        assertEquals(2, server.log.size(), "it had worked in between");
+    }
+
+    @Test
+    void aHangingPluginMakesNobodyWaitLongerThanTheTimeLimit() throws Exception {
+        timeout = Duration.ofMillis(200);
+        CountDownLatch forever = new CountDownLatch(1);
+        FakeEconomy hanging = new FakeEconomy() {
+            @Override
+            public boolean hasAccount(OfflinePlayer player) {
+                try {
+                    forever.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return true;
+            }
+        };
+        plugin = hanging;
+
+        long start = System.nanoTime();
+        List<CompletableFuture<Money>> many = IntStream.range(0, 100)
+                .mapToObj(i -> accounts.money(TestServer.player(UUID.randomUUID(), "Player" + i))).toList();
+        for (CompletableFuture<Money> answer : many) {
+            assertEquals(Money.State.NO_ANSWER, TestServer.await(answer).state());
+        }
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(3)) < 0);
+        // Groups have threads of their own.
+        permission = new FakePermission();
+        assertEquals("admin", TestServer.await(accounts.groups(PLAYER, "world")).primary());
+        forever.countDown();
+    }
+
+    @Test
+    void asksOncePerPlayerHoweverManyLook() throws Exception {
+        economy.balances.put(ALEX, 5.0);
+        CountDownLatch go = new CountDownLatch(1);
+        economy.beforeReading = () -> {
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+
+        CompletableFuture<Money> first = accounts.money(PLAYER);
+        CompletableFuture<Money> second = accounts.money(PLAYER);
+        assertSame(first, second);
+        // After a change the answer on its way is an old one.
+        accounts.changed(ALEX);
+        CompletableFuture<Money> third = accounts.money(PLAYER);
+        go.countDown();
+
+        assertEquals("$5.00", TestServer.await(third).text());
+        TestServer.await(first);
+        assertEquals(2, economy.readers.size());
+    }
+
+    @Test
+    void aPluginThatInsistsOnTheMainThreadIsAskedThere() throws Exception {
+        economy.balances.put(ALEX, 5.0);
+        economy.beforeReading = () -> {
+            if (!TestServer.onMainThread()) {
+                throw new IllegalStateException("BalanceLookupEvent may only be triggered synchronously.");
+            }
+        };
+
+        assertEquals("$5.00", money().text());
+        assertEquals("$5.00", money().text());
+
+        assertEquals(List.of(TestServer.MAIN, TestServer.MAIN), economy.readers.subList(1, 3), "the second time at once");
+        assertEquals(List.of(), server.log);
+    }
+
+    @Test
+    void readsGroupsAndPrefix() throws Exception {
+        permission = new FakePermission();
+        chat = prefix("&c[Admin] ");
+
+        assertEquals(new Groups(Groups.State.KNOWN, "admin", List.of("builder", "vip"), "&c[Admin] "), groups());
+    }
+
+    @Test
+    void groupsAreWorthShowingWithoutAPrefix() throws Exception {
+        permission = new FakePermission();
+        assertNull(groups().prefix());
+
+        chat = prefix("  ");
+        assertNull(groups().prefix());
+
+        chat = prefix(null);
+        assertEquals("admin", groups().primary());
+        assertNull(groups().prefix());
+    }
+
+    @Test
+    void withoutAPermissionPluginWithGroupsThereAreNone() throws Exception {
+        assertEquals(Groups.State.NO_PLUGIN, groups().state());
+
+        FakePermission superPerms = new FakePermission();
+        superPerms.groups = false;
+        permission = superPerms;
+        assertEquals(Groups.State.NO_PLUGIN, groups().state());
+    }
+
+    @Test
+    void somebodyWithoutAMainGroupIsShownWithTheOthers() throws Exception {
+        FakePermission without = new FakePermission();
+        without.primary = null;
+        permission = without;
+
+        assertEquals("builder", groups().primary());
+        assertEquals(List.of("Admin", "vip"), groups().others());
+    }
+
+    // --- Helpers ----------------------------------------------------------------
+
+    private Money money() throws Exception {
+        return TestServer.await(accounts.money(PLAYER));
+    }
+
+    private Groups groups() throws Exception {
+        return TestServer.await(accounts.groups(PLAYER, "world"));
+    }
+
+    /** A chat plugin that knows a prefix; {@code null} for one that throws. */
+    private Chat prefix(String prefix) {
+        return new FakeChat(new FakePermission(), prefix);
+    }
+
+    static class FakePermission extends Permission {
+
+        boolean groups = true;
+        String primary = "admin";
+
+        @Override
+        public String getName() {
+            return "FakePermission";
+        }
+
+        @Override
+        public boolean isEnabled() {
+            return true;
+        }
+
+        @Override
+        public boolean hasSuperPermsCompat() {
+            return true;
+        }
+
+        @Override
+        public boolean hasGroupSupport() {
+            return groups;
+        }
+
+        @Override
+        public String getPrimaryGroup(String world, OfflinePlayer player) {
+            return primary;
+        }
+
+        @Override
+        public String[] getPlayerGroups(String world, OfflinePlayer player) {
+            return new String[] {"builder", "Admin", "vip", null, "vip"};
+        }
+
+        @Override
+        public boolean playerHas(String world, String player, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean playerAdd(String world, String player, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean playerRemove(String world, String player, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean groupHas(String world, String group, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean groupAdd(String world, String group, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean groupRemove(String world, String group, String permission) {
+            return false;
+        }
+
+        @Override
+        public boolean playerInGroup(String world, String player, String group) {
+            return false;
+        }
+
+        @Override
+        public boolean playerAddGroup(String world, String player, String group) {
+            return false;
+        }
+
+        @Override
+        public boolean playerRemoveGroup(String world, String player, String group) {
+            return false;
+        }
+
+        @Override
+        public String[] getPlayerGroups(String world, String player) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String getPrimaryGroup(String world, String player) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String[] getGroups() {
+            return new String[0];
+        }
+    }
+}

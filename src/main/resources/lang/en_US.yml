@@ -1,0 +1,118 @@
+vault:
+  balance:
+    known: "<gray>Balance: <gold>{0}"
+    no-account: "<gray>No account <dark_gray>- unknown to the economy plugin so far"
+    no-plugin: "<yellow>No economy plugin <gray>- Vault has found none, so there are no balances"
+    failed: "<red>Balance unknown <gray>- the economy plugin reports an error, see the console"
+    no-answer: "<red>Balance unknown <gray>- the economy plugin does not answer"
+  group:
+    known: "<gray>Group: <white>{0}"
+    none: "<gray>Group: <white>none"
+    others: "<gray>Also in: <white>{0}"
+    others-more: "<gray>Also in: <white>{0}</white> and {1} more"
+    prefix: "<gray>Prefix: <reset>"
+    no-plugin: "<dark_gray>No permission plugin with groups"
+    no-player: "<dark_gray>Group unknown - never been on this server"
+    failed: "<red>Group unknown <gray>- the permission plugin reports an error, see the console"
+    no-answer: "<red>Group unknown <gray>- the permission plugin does not answer"
+  done:
+    give: "<green>Gave <white>{0}</white> <gold>{1}</gold>. <gray>New balance: <gold>{2}"
+    take: "<green>Took <gold>{1}</gold> from <white>{0}</white>. <gray>New balance: <gold>{2}"
+    set: "<green>Balance of <white>{0}</white> set. <gray>New balance: <gold>{2}"
+    differently: "<yellow>The economy plugin changed the balance of <white>{0}</white> differently than asked: it is <gold>{1}</gold> now, not <gold>{2}</gold>. <gray>Does it have a limit?"
+  error:
+    not-a-number: "<red>That is no amount. <gray>Write only digits, with a point or a comma before the decimals: <white>1250</white> or <white>12.50"
+    thousands: "<red>Is that a thousand or a decimal number? <gray>Write amounts without a thousands separator: <white>1000</white> or <white>1.50"
+    too-precise: "<red>That amount has more digits than an economy plugin can store (15)."
+    negative: "<red>The amount must not be negative. <gray>To take money away, use take."
+    zero: "<red>The amount must be more than 0."
+    whole-numbers: "<red>This economy plugin only knows whole numbers."
+    too-many-decimals: "<red>This economy plugin only knows {0} decimal places."
+    reason-required: "<red>Please add a reason - this server wants one for every change."
+    no-economy: "<red>There is no economy plugin that Vault could use."
+    no-account: "<red>{0} has no account in the economy plugin."
+    not-enough: "<red>{0} does not have that much. <gray>Balance: <gold>{1}"
+    has-that: "<yellow>{0} already has exactly <gold>{1}</gold>."
+    changed-meanwhile: "<yellow>The balance of <white>{0}</white> has changed in the meantime, it is <gold>{1}</gold> now. Nothing was set."
+    confirm: "<yellow>That changes the balance of <white>{0}</white> from <gold>{1}</gold> to <gold>{2}</gold> - more than {3} at once. <gray>Repeat the command with <white>confirm</white> at the end to go ahead."
+    refused: "<red>{0} refused without giving a reason. Nothing was changed."
+    refused-because: "<red>{0} refused: <white>{1}</white> <gray>Nothing was changed."
+    no-answer: "<red>{0} does not answer. Nothing was changed."
+    failed: "<red>{0} reports an error, see the console. Nothing was changed."
+    unclear: "<red>The economy plugin reports an error, and it is not clear whether the balance of <white>{0}</white> was changed. <gray>Please have a look at it before you try again."
+  command:
+    money:
+      usage: "<player> [give|take|set <amount> [reason]] [confirm]"
+      description: "Shows a player's balance and group, or gives, takes and sets money."
+      header: "<gray>Money and group of <white>{0}</white>:"
+  gui:
+    profile:
+      title: "<gold>Money & group"
+      hint: "<yellow>Click: <white>open the money page"
+    page:
+      title: "<gold>Money: {0}"
+      about: "<aqua><bold>Now"
+      change: "<gold><bold>Change"
+      history: "<blue><bold>Changes by staff"
+    button:
+      give: "<green>Give money"
+      give-hint: "<gray>Adds an amount to the balance"
+      take: "<red>Take money"
+      take-hint: "<gray>Subtracts an amount from the balance"
+      set: "<yellow>Set the balance"
+      set-hint: "<gray>Whatever it is now, it is this amount then"
+    form:
+      give: "Give {0} money"
+      take: "Take money from {0}"
+      set: "Set the balance of {0}"
+      amount-give: "Amount to give"
+      amount-take: "Amount to take"
+      amount-set: "New balance"
+      reason: "Reason (for the audit log)"
+    confirm:
+      title: "<gold>Change that much money?"
+      player: "<gray>Player: <white>{0}"
+      before: "<gray>Balance now: <gold>{0}"
+      after: "<gray>Balance then: <gold>{0}"
+      reason: "<gray>Reason: <white>{0}"
+    history:
+      give: "<green>+{1} <gray>by {0}"
+      take: "<red>-{1} <gray>by {0}"
+      set: "<yellow>= {1} <gray>by {0}"
+      time: "<gray>When: <white>{0}"
+      balance: "<gray>Balance: <white>{0}</white> → <white>{1}"
+      reason: "<gray>Reason: <white>{0}"
+      no-reason: "<dark_gray>No reason given"
+      empty: "<gray>No changes by staff yet"
+menu:
+  vault:
+    vault:
+      name: "Vault"
+      description: "Balance and group on the player profile, and giving, taking and setting money."
+audit:
+  entry:
+    vault:
+      give:
+        title: "Money given"
+        text: "{0} gave {1} {2}"
+      take:
+        title: "Money taken"
+        text: "{0} took {2} from {1}"
+      set:
+        title: "Balance set"
+        text: "{0} set the balance of {1} to {2}"
+settings:
+  entry:
+    vault:
+      confirm-above:
+        name: "Ask first above this amount"
+        description: "More money than this at once has to be confirmed. 0 never asks."
+      require-reason:
+        name: "Reason required"
+        description: "Nobody can change a balance without a reason for the audit log."
+      allow-debt:
+        name: "Allow debts"
+        description: "Staff can take more than a player has. Only works if the economy plugin allows a negative balance."
+      timeout:
+        name: "Wait for an answer at most"
+        description: "After that, menus and commands say that the economy or permission plugin does not answer."
