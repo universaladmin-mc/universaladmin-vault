@@ -9,9 +9,7 @@ import dev.universaladmin.localization.LocaleScope;
 import dev.universaladmin.localization.MessageKey;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 /**
  * {@code /admin money <player> [give|take|set <amount> [reason]] [confirm]}.
@@ -90,13 +88,12 @@ final class MoneyCommand extends BaseAdminCommand {
 
     @Override
     public List<String> complete(CommandInvocation invocation) {
-        String current = invocation.currentArg().toLowerCase(Locale.ROOT);
         return switch (invocation.argCount()) {
             case 0, 1 -> Arguments.visiblePlayerNames(invocation.sender());
             case 2 -> Arrays.stream(MoneyKind.values()).filter(kind -> invocation.hasPermission(kind.permission()))
-                    .map(MoneyKind::word).filter(word -> word.startsWith(current)).toList();
+                    .map(MoneyKind::word).toList();
             case 3 -> List.of();
-            default -> Stream.of(CONFIRM).filter(word -> word.startsWith(current)).toList();
+            default -> List.of(CONFIRM);
         };
     }
 }

@@ -1,6 +1,7 @@
 package dev.universaladmin.vault;
 
 import dev.universaladmin.action.ActionResult;
+import dev.universaladmin.action.ActionResult.FailureReason;
 import dev.universaladmin.core.PlayerRef;
 import dev.universaladmin.core.UniversalAdmin;
 import dev.universaladmin.gui.ConfirmationDialog;
@@ -13,6 +14,8 @@ import dev.universaladmin.scheduler.TaskScheduler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
@@ -80,7 +83,7 @@ final class MoneyGui {
                 .open(viewer, texts.text("vault.gui.button." + kind.word()), texts.text("gui.cancel"), response -> {
                     Amounts.Parsed parsed = Amounts.parse(response.text("amount"));
                     if (parsed.valid()) {
-                        run(viewer, MoneyChange.of(target, kind, parsed.value(), response.textOrNull("reason"), false));
+                        run(viewer, MoneyChange.of(target, kind, parsed.value(), response.textOrNull("reason"), false), money);
                     } else {
                         // Back to the form with what was typed: a slip in a number is no reason to start over.
                         form(viewer, target, kind, money, response.text("amount"), response.text("reason"), parsed.problem());
@@ -88,9 +91,9 @@ final class MoneyGui {
                 }, () -> page(target).open(viewer));
     }
 
-    private void run(Player viewer, MoneyChange change) {
+    private void run(Player viewer, MoneyChange change, Money money) {
         String locale = LocaleScope.current();
-        Runnable backToPage = GuiActions.ifStillThere(viewer, () -> page(change.player()).open(viewer));
+        BooleanSupplier stillThere = stillThere(viewer);
         platform.actionExecutor().<MoneyChange, MoneyChanged>execute(change.kind().action(), GuiActions.contextFor(viewer), change)
                 .whenComplete((result, error) -> scheduler().runOnMainThread(() -> LocaleScope.run(locale, () -> {
                     if (!viewer.isOnline()) {
@@ -100,17 +103,35 @@ final class MoneyGui {
                         logger.log(Level.SEVERE, "Changing the balance of " + change.player().name() + " failed unexpectedly", error);
                         viewer.sendMessage(texts.text("gui.error"));
                     } else if (result instanceof ActionResult.Failure<MoneyChanged> failure
-                            && failure.metadata().get(ChangeMoneyAction.CONFIRM) instanceof Double balance) {
-                        GuiActions.ifStillThere(viewer, () -> confirm(viewer, change, balance, failure)).run();
+                            && failure.reason() == FailureReason.VALIDATION && stillThere.getAsBoolean()) {
+                        if (failure.metadata().get(ChangeMoneyAction.CONFIRM) instanceof Double balance) {
+                            confirm(viewer, change, money, balance, failure);
+                        } else {
+                            form(viewer, change.player(), change.kind(), money, Amounts.plain(change.amount()),
+                                    change.reason() == null ? "" : change.reason(), failure.messageKey());
+                        }
                         return;
                     } else {
                         GuiActions.report(viewer, platform.messages(), result, null);
                     }
-                    backToPage.run();
+                    if (stillThere.getAsBoolean()) {
+                        page(change.player()).open(viewer);
+                    }
                 })));
     }
 
-    private void confirm(Player viewer, MoneyChange change, double balance, ActionResult.Failure<MoneyChanged> failure) {
+    /** Whether the viewer has not turned to something else since now: nothing pops up over a chest they have opened. */
+    private static BooleanSupplier stillThere(Player viewer) {
+        AtomicBoolean there = new AtomicBoolean();
+        Runnable look = GuiActions.ifStillThere(viewer, () -> there.set(true));
+        return () -> {
+            there.set(false);
+            look.run();
+            return there.get();
+        };
+    }
+
+    private void confirm(Player viewer, MoneyChange change, Money money, double balance, ActionResult.Failure<MoneyChanged> failure) {
         List<Component> description = new ArrayList<>();
         description.add(texts.text("vault.gui.confirm.player", change.player().name()));
         description.add(texts.text("vault.gui.confirm.before", failure.metadata().get(ChangeMoneyAction.BEFORE)));
@@ -121,7 +142,7 @@ final class MoneyGui {
         ConfirmationDialog.open(viewer, platform.guiFramework(), platform.messages(),
                 texts.text("vault.gui.confirm.title"), description,
                 change.kind() == MoneyKind.GIVE ? DangerLevel.WARNING : DangerLevel.DANGEROUS,
-                context -> run(viewer, change.confirmedAt(balance)),
+                context -> run(viewer, change.confirmedAt(balance), money),
                 context -> page(change.player()).open(viewer));
     }
 }
