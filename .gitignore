@@ -13,10 +13,6 @@ out/
 .project
 .settings/
 
-# Local-only notes
-.claude/
-CLAUDE.md
-
 # OS
 .DS_Store
 Thumbs.db
