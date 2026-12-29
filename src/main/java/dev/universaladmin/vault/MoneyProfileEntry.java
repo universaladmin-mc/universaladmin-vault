@@ -59,7 +59,7 @@ final class MoneyProfileEntry implements PlayerMenuEntry {
         String lookup = UUID.randomUUID().toString();
         loading.editMeta(meta -> meta.getPersistentDataContainer().set(mark, PersistentDataType.STRING, lookup));
         String locale = LocaleScope.current();
-        gui.money(target).thenAcceptBoth(gui.groups(target), (money, groups) -> gui.scheduler().runOnMainThread(
+        gui.money(target).thenAcceptBoth(gui.groups(viewer, target), (money, groups) -> gui.scheduler().runOnMainThread(
                 () -> LocaleScope.run(locale, () -> {
                     List<Component> lines = new ArrayList<>();
                     lines.add(texts.balance(money));

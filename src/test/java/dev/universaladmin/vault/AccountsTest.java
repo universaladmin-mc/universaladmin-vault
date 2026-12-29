@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -23,6 +24,8 @@ import net.milkbowl.vault.chat.Chat;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.permission.Permission;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -231,6 +234,28 @@ class AccountsTest {
         chat = prefix("&c[Admin] ");
 
         assertEquals(new Groups(Groups.State.KNOWN, "admin", List.of("builder", "vip"), "&c[Admin] "), groups());
+    }
+
+    @Test
+    void somebodyHiddenIsLookedUpLikeSomebodyOffline() {
+        Player boss = player("Boss", "nether", true);
+        String offline = MoneyGui.world(player("Helper", "world", false), null, "world");
+
+        assertEquals("nether", MoneyGui.world(player("Admin", "world", true), boss, "world"));
+        assertEquals("nether", MoneyGui.world(null, boss, "world"), "the console sees everybody");
+        assertEquals("world", offline);
+        assertEquals(offline, MoneyGui.world(player("Helper", "world", false), boss, "world"));
+    }
+
+    private static Player player(String name, String world, boolean seesOthers) {
+        World in = (World) Proxy.newProxyInstance(AccountsTest.class.getClassLoader(), new Class<?>[] {World.class}, (proxy, method, args) -> world);
+        return (Player) Proxy.newProxyInstance(AccountsTest.class.getClassLoader(), new Class<?>[] {Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getWorld" -> in;
+                    case "canSee" -> seesOthers;
+                    case "toString" -> name;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     @Test

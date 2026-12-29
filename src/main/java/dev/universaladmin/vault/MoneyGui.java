@@ -60,11 +60,20 @@ final class MoneyGui {
         return accounts.money(Bukkit.getOfflinePlayer(target.id()));
     }
 
-    /** In the world the player is in: permission plugins can give out groups and prefixes for single worlds. */
-    CompletableFuture<Groups> groups(PlayerRef target) {
+    /** @param viewer who will see the answer, {@code null} for the console */
+    CompletableFuture<Groups> groups(Player viewer, PlayerRef target) {
         OfflinePlayer player = Bukkit.getOfflinePlayer(target.id());
-        Player online = player.getPlayer();
-        return accounts.groups(player, online == null ? null : online.getWorld().getName());
+        return accounts.groups(player, world(viewer, player.getPlayer(), Bukkit.getWorlds().getFirst().getName()));
+    }
+
+    /**
+     * Permission plugins can give out groups and prefixes for single worlds. What counts is the world the player is in,
+     * and the main world for somebody offline. The same for somebody the viewer cannot see: another group than usual
+     * would give a hidden staff member away.
+     */
+    static String world(Player viewer, Player online, String mainWorld) {
+        boolean seen = online != null && (viewer == null || viewer.canSee(online));
+        return seen ? online.getWorld().getName() : mainWorld;
     }
 
     /** Asks for amount and reason, and does it. The money page of {@code target} is where this starts and ends. */

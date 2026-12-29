@@ -74,7 +74,7 @@ final class MoneyPage extends AbstractGuiPage {
             view.place(GuiRows.slot(ABOUT_ROW, 1), GuiItem.of(Material.GOLD_INGOT, gui.texts().balance(money)));
             GuiRows.place(view, viewer, CHANGE_ROW, 0, GuiGlass.ORANGE, text("vault.gui.page.change"), changeButtons(money));
         });
-        when(gui.groups(target), view, viewer, groups -> {
+        when(gui.groups(viewer, target), view, viewer, groups -> {
             List<Component> lines = gui.texts().groups(groups);
             view.place(GuiRows.slot(ABOUT_ROW, 2), GuiItem.of(Material.NAME_TAG, lines.getFirst(), lines.subList(1, lines.size())));
         });

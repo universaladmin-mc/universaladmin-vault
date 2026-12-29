@@ -148,7 +148,7 @@ final class Accounts implements AutoCloseable {
                 && error.getMessage().toLowerCase(Locale.ROOT).contains("synchronous");
     }
 
-    /** @param world where the player is, {@code null} if they are not online */
+    /** @param world groups can be given out for single worlds: the one that counts */
     CompletableFuture<Groups> groups(OfflinePlayer player, String world) {
         Optional<Permission> permission = services.permission();
         if (permission.isEmpty()) {

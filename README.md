@@ -110,6 +110,9 @@ count at once.
 - **If the economy plugin breaks off in the middle of a change**, nobody can say
   whether the money has moved. Staff are told so, and the audit log has an entry
   with the balance before and `unclear` instead of the one after.
+- **Groups can differ from world to world.** What is shown is the group in the
+  world the player is in, or in the main world if they are offline. Vanished
+  staff are looked up like offline players for everybody who may not see them.
 - **Looking never opens an account.** Giving and setting do, if the player has
   none - except for somebody who has only been on other servers of the network:
   their name is unknown here, and many economy plugins keep accounts by name.

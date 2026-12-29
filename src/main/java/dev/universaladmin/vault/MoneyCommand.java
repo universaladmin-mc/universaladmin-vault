@@ -82,7 +82,7 @@ final class MoneyCommand extends BaseAdminCommand {
             return;
         }
         VaultTexts texts = new VaultTexts(invocation.messages());
-        gui.money(player).thenAcceptBoth(gui.groups(player), (money, groups) -> LocaleScope.run(invocation.locale(), () -> {
+        gui.money(player).thenAcceptBoth(gui.groups(null, player), (money, groups) -> LocaleScope.run(invocation.locale(), () -> {
             invocation.reply("vault.command.money.header", player.name());
             invocation.send(texts.balance(money));
             texts.groups(groups).forEach(invocation::send);
