@@ -11,8 +11,10 @@ import dev.universaladmin.gui.GuiForm;
 import dev.universaladmin.localization.LocaleScope;
 import dev.universaladmin.localization.MessageKey;
 import dev.universaladmin.scheduler.TaskScheduler;
+import dev.universaladmin.status.Nicks;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -63,16 +65,25 @@ final class MoneyGui {
     /** @param viewer who will see the answer, {@code null} for the console */
     CompletableFuture<Groups> groups(Player viewer, PlayerRef target) {
         OfflinePlayer player = Bukkit.getOfflinePlayer(target.id());
-        return accounts.groups(player, world(viewer, player.getPlayer(), Bukkit.getWorlds().getFirst().getName()));
+        Optional<Nicks.Nick> nick = platform.services().get(Nicks.class).flatMap(nicks -> nicks.nick(target.id()));
+        return accounts.groups(player, world(viewer, player.getPlayer(), target, nick, Bukkit.getWorlds().getFirst().getName()));
     }
 
     /**
      * Permission plugins can give out groups and prefixes for single worlds. What counts is the world the player is in,
-     * and the main world for somebody offline. The same for somebody the viewer cannot see: another group than usual
-     * would give a hidden staff member away.
+     * and the main world for somebody offline. The same for somebody the viewer cannot see, or calls by the name behind
+     * a nick without the right to look behind it: another group than usual would say that they are here.
+     *
+     * @param asked how the viewer calls the player
      */
-    static String world(Player viewer, Player online, String mainWorld) {
-        boolean seen = online != null && (viewer == null || viewer.canSee(online));
+    static String world(Player viewer, Player online, PlayerRef asked, Optional<Nicks.Nick> nick, String mainWorld) {
+        if (online == null) {
+            return mainWorld;
+        }
+        boolean behindNick = nick.filter(worn -> worn.realName().equalsIgnoreCase(asked.name())
+                && !worn.name().equalsIgnoreCase(asked.name())).isPresent();
+        boolean seen = viewer == null || viewer.equals(online)
+                || viewer.canSee(online) && (!behindNick || viewer.hasPermission(Nicks.SEE_REAL_NAME.value()));
         return seen ? online.getWorld().getName() : mainWorld;
     }
 

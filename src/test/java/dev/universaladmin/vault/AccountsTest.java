@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.universaladmin.core.PlayerRef;
+import dev.universaladmin.status.Nicks;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
@@ -238,21 +240,40 @@ class AccountsTest {
 
     @Test
     void somebodyHiddenIsLookedUpLikeSomebodyOffline() {
-        Player boss = player("Boss", "nether", true);
-        String offline = MoneyGui.world(player("Helper", "world", false), null, "world");
+        Player boss = player("Boss", "nether", true, false);
+        PlayerRef asBoss = new PlayerRef(UUID.randomUUID(), "Boss");
+        String offline = MoneyGui.world(player("Helper", "world", false, false), null, asBoss, Optional.empty(), "world");
 
-        assertEquals("nether", MoneyGui.world(player("Admin", "world", true), boss, "world"));
-        assertEquals("nether", MoneyGui.world(null, boss, "world"), "the console sees everybody");
+        assertEquals("nether", MoneyGui.world(player("Admin", "world", true, false), boss, asBoss, Optional.empty(), "world"));
+        assertEquals("nether", MoneyGui.world(null, boss, asBoss, Optional.empty(), "world"), "the console sees everybody");
         assertEquals("world", offline);
-        assertEquals(offline, MoneyGui.world(player("Helper", "world", false), boss, "world"));
+        assertEquals(offline, MoneyGui.world(player("Helper", "world", false, false), boss, asBoss, Optional.empty(), "world"));
     }
 
-    private static Player player(String name, String world, boolean seesOthers) {
+    /** By the name everybody sees they are here, by the one behind it they are not. */
+    @Test
+    void soIsSomebodyCalledByTheNameBehindTheirNick() {
+        Player boss = player("Falke", "nether", true, false);
+        PlayerRef asBoss = new PlayerRef(UUID.randomUUID(), "Boss");
+        PlayerRef asFalke = new PlayerRef(asBoss.id(), "Falke");
+        Optional<Nicks.Nick> nick = Optional.of(new Nicks.Nick(asBoss.id(), "Falke", "Boss", null, null));
+        Player helper = player("Helper", "world", true, false);
+
+        assertEquals("world", MoneyGui.world(helper, boss, asBoss, nick, "world"));
+        assertEquals("nether", MoneyGui.world(helper, boss, asFalke, nick, "world"));
+        assertEquals("nether", MoneyGui.world(player("Admin", "world", true, true), boss, asBoss, nick, "world"));
+        assertEquals("nether", MoneyGui.world(boss, boss, asBoss, nick, "world"), "it is themselves");
+        assertEquals("nether", MoneyGui.world(null, boss, asBoss, nick, "world"), "the console sees everybody");
+    }
+
+    private static Player player(String name, String world, boolean seesOthers, boolean seesNames) {
         World in = (World) Proxy.newProxyInstance(AccountsTest.class.getClassLoader(), new Class<?>[] {World.class}, (proxy, method, args) -> world);
         return (Player) Proxy.newProxyInstance(AccountsTest.class.getClassLoader(), new Class<?>[] {Player.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getWorld" -> in;
                     case "canSee" -> seesOthers;
+                    case "hasPermission" -> seesNames && args[0].equals("universaladmin.nick.see");
+                    case "equals" -> proxy == args[0];
                     case "toString" -> name;
                     default -> throw new UnsupportedOperationException(method.getName());
                 });

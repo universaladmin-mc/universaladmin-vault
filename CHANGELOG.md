@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - Whoever has the money page open and loses `universaladmin.vault.view` can no
   longer go on using it: the menu closes with the next click or update
   (UniversalAdmin 2.5 or newer).
+- Where groups differ from world to world, the group of somebody with a nick who
+  was looked up by their own name was the one of the world they are in, also for
+  staff who may not look behind nicks: it could tell them that the player is
+  here. They get the group in the main world now, as for somebody offline.
 
 ## [1.0.0] - 2026-12-29
 
