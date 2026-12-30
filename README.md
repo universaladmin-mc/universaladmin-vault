@@ -92,8 +92,13 @@ tell one cent from the next beyond that.
 
 Whoever may open player profiles sees the balance there; UniversalAdmin's staff
 ranks all can. To hide it from somebody, set `universaladmin.vault.view` to
-`false` for them. Changing a balance is something you give out yourself, also
-to staff with a rank. The last three include the first.
+`false` for them. The last three include the first.
+
+With UniversalAdmin 2.6 or newer the
+[staff ranks](https://universaladmin-mc.github.io/UniversalAdmin/user/team/#in-the-extensions)
+bring them along, but only owners change a balance. On an updated server that
+starts once `ranks.rights-version` is `"2.6"`. Before that, give them out with
+your permission plugin.
 
 ## Settings
 
